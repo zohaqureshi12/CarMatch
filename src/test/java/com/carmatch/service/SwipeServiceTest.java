@@ -6,9 +6,9 @@ import com.carmatch.entity.Car;
 import com.carmatch.entity.Session;
 import com.carmatch.entity.Swipe;
 import com.carmatch.entity.User;
+import com.carmatch.enums.CarStatus;
 import com.carmatch.enums.SessionStatus;
 import com.carmatch.enums.SwipeDirection;
-import com.carmatch.exception.DuplicateSwipeException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.SessionAlreadyActiveException;
 import com.carmatch.repository.CarRepository;
@@ -24,7 +24,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -80,13 +79,11 @@ class SwipeServiceTest {
         request.setCarId(1L);
         request.setDirection(SwipeDirection.LIKE);
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(carRepository.findById(1L)).thenReturn(Optional.of(car));
-        when(swipeRepository.existsBySessionIdAndCarId(1L, 1L))
-                .thenReturn(false);
-        when(swipeRepository.findBySessionId(1L))
-                .thenReturn(List.of(new Swipe())); // only 1 swipe so far
+        when(carRepository.countByStatusAndIsDeletedFalse(CarStatus.APPROVED)).thenReturn(50L);
+        when(swipeRepository.countBySessionId(1L)).thenReturn(1L); // only 1 swipe so far
 
         SwipeResponse response = swipeService.recordSwipe(1L, request);
 
@@ -97,19 +94,20 @@ class SwipeServiceTest {
     }
 
     @Test
-    void recordSwipe_duplicateCar_throwsException() {
+    void recordSwipe_sameCarAgain_returnsTheFirstSwipe() {
         SwipeRequest request = new SwipeRequest();
         request.setCarId(1L);
-        request.setDirection(SwipeDirection.LIKE);
+        request.setDirection(SwipeDirection.PASS);
+        Swipe first = new Swipe();
+        first.setCar(car);
+        first.setDirection(SwipeDirection.LIKE);
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
-        when(carRepository.findById(1L)).thenReturn(Optional.of(car));
-        when(swipeRepository.existsBySessionIdAndCarId(1L, 1L))
-                .thenReturn(true); // already swiped
+        when(swipeRepository.findBySessionIdAndCarId(1L, 1L))
+                .thenReturn(Optional.of(first));
 
-        assertThrows(DuplicateSwipeException.class,
-                () -> swipeService.recordSwipe(1L, request));
+        assertEquals(SwipeDirection.LIKE, swipeService.recordSwipe(1L, request).getDirection());
 
         verify(swipeRepository, never()).save(any(Swipe.class));
     }
@@ -122,7 +120,7 @@ class SwipeServiceTest {
         request.setCarId(1L);
         request.setDirection(SwipeDirection.LIKE);
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
 
         assertThrows(SessionAlreadyActiveException.class,
@@ -135,16 +133,11 @@ class SwipeServiceTest {
         request.setCarId(20L);
         request.setDirection(SwipeDirection.PASS);
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(carRepository.findById(20L)).thenReturn(Optional.of(car));
-        when(swipeRepository.existsBySessionIdAndCarId(1L, 20L))
-                .thenReturn(false);
-
-        // Simulate 20 total swipes now recorded (including this one)
-        List<Swipe> twentySwipes = new ArrayList<>();
-        for (int i = 0; i < 20; i++) twentySwipes.add(new Swipe());
-        when(swipeRepository.findBySessionId(1L)).thenReturn(twentySwipes);
+        when(carRepository.countByStatusAndIsDeletedFalse(CarStatus.APPROVED)).thenReturn(50L);
+        when(swipeRepository.countBySessionId(1L)).thenReturn(20L); // including this one
 
         swipeService.recordSwipe(1L, request);
 
@@ -160,7 +153,7 @@ class SwipeServiceTest {
         request.setCarId(999L);
         request.setDirection(SwipeDirection.LIKE);
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(carRepository.findById(999L)).thenReturn(Optional.empty());
 

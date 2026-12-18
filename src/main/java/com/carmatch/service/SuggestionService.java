@@ -19,6 +19,7 @@ import com.carmatch.repository.UserResponseRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -71,6 +72,7 @@ public class SuggestionService {
         return response;
     }
 
+    @Transactional
     public List<SuggestionResponse> getSuggestions(Long sessionId) {
 
         // 1. Get current user
@@ -78,7 +80,7 @@ public class SuggestionService {
 
         // 2. Find session and verify ownership
         Session session = sessionRepository
-                .findByIdAndUserId(sessionId, user.getId())
+                .findAndLock(sessionId, user.getId()) // two requests at once must not save twice
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Session not found with id: " + sessionId));
 
@@ -120,7 +122,7 @@ public class SuggestionService {
                         UserResponse::getAnswerValue));
 
         // 7. Re-score liked cars using same algorithm
-        // Sort by score descending, take top 2
+        // Sort by score descending, take top 3
         List<Car> topCars = likedCars.stream()
                 .sorted(Comparator.comparingDouble((Car car) ->
                         -calculateScore(car, answerMap))

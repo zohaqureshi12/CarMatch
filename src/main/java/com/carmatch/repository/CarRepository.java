@@ -16,6 +16,7 @@ public interface CarRepository extends JpaRepository<Car, Long> {
 
     List<Car> findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus status);
     List<Car> findByIsDeletedFalse();
+    long countByStatusAndIsDeletedFalse(CarStatus status);
 
     @Query("SELECT c FROM Car c WHERE c.status = 'APPROVED' AND c.isDeleted = false " +
             "AND (CAST(:keyword AS string) IS NULL OR LOWER(c.brand) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) " +

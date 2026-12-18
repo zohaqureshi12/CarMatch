@@ -6,8 +6,8 @@ import com.carmatch.entity.Car;
 import com.carmatch.entity.Session;
 import com.carmatch.entity.Swipe;
 import com.carmatch.entity.User;
+import com.carmatch.enums.CarStatus;
 import com.carmatch.enums.SessionStatus;
-import com.carmatch.exception.DuplicateSwipeException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.SessionAlreadyActiveException;
 import com.carmatch.repository.CarRepository;
@@ -17,13 +17,17 @@ import com.carmatch.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
 public class SwipeService {
+
+    private static final int MAX_SWIPES = 20;
 
     @Autowired
     private SwipeRepository swipeRepository;
@@ -56,36 +60,34 @@ public class SwipeService {
     }
 
     // Record a Swipe
+    @Transactional
     public SwipeResponse recordSwipe(Long sessionId, SwipeRequest request) {
 
-        // 1. Get current user
         User user = getCurrentUser();
 
-        // 2. Find session and verify ownership
+        // Locked, so that of several fast swipes exactly one sees the final count
         Session session = sessionRepository
-                .findByIdAndUserId(sessionId, user.getId())
+                .findAndLock(sessionId, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Session not found with id: " + sessionId));
 
-        // 3. Check session is still active
+        // The app may repeat a swipe when the answer got lost. The first one counts.
+        // Checked before the status, because that swipe may have completed the session.
+        Optional<Swipe> existing = swipeRepository
+                .findBySessionIdAndCarId(sessionId, request.getCarId());
+        if (existing.isPresent()) {
+            return mapToSwipeResponse(existing.get());
+        }
+
         if (session.getStatus() == SessionStatus.COMPLETED) {
             throw new SessionAlreadyActiveException(
                     "This session is already completed. Start a new session.");
         }
 
-        // 4. Find the car being swiped
         Car car = carRepository.findById(request.getCarId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Car not found with id: " + request.getCarId()));
 
-        // 5. Check for duplicate swipe
-        if (swipeRepository.existsBySessionIdAndCarId(
-                sessionId, request.getCarId())) {
-            throw new DuplicateSwipeException(
-                    "You already swiped on this car in this session");
-        }
-
-        // 6. Save the swipe
         Swipe swipe = new Swipe();
         swipe.setSession(session);
         swipe.setCar(car);
@@ -93,13 +95,11 @@ public class SwipeService {
         swipe.setSwipedAt(LocalDateTime.now());
         swipeRepository.save(swipe);
 
-        // 7. Check if all 20 cars have been swiped
-        // If yes → auto complete the session
-        long totalSwipes = swipeRepository
-                .findBySessionId(sessionId).size();
-        if (totalSwipes >= 20) {
-            session.setStatus(SessionStatus.COMPLETED);
-            session.setCompletedAt(LocalDateTime.now());
+        // Recommendations show at most 20 cars, or fewer if the catalog is smaller
+        long carsToSwipe = Math.min(MAX_SWIPES,
+                carRepository.countByStatusAndIsDeletedFalse(CarStatus.APPROVED));
+        if (swipeRepository.countBySessionId(sessionId) >= carsToSwipe) {
+            session.complete();
             sessionRepository.save(session);
         }
 
