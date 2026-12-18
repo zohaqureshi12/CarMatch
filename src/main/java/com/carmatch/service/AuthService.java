@@ -14,6 +14,7 @@ import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
 import com.carmatch.security.CustomUserDetailsService;
 import com.carmatch.security.JwtUtil;
+import com.carmatch.util.Emails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,14 +45,14 @@ public class AuthService {
 
     public AuthResponse register(RegisterRequest request) {
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmail(Emails.normalize(request.getEmail()))) {
             throw new UserAlreadyExistsException(
                     "Email already registered: " + request.getEmail());
         }
 
         User user = new User();
         user.setName(request.getName());
-        user.setEmail(request.getEmail());
+        user.setEmail(Emails.normalize(request.getEmail()));
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(Role.USER);
         user.setIsActive(true);
@@ -89,7 +90,7 @@ public class AuthService {
     }
 
     public String verifyOtp(VerifyOtpRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + request.getEmail()));
 
@@ -115,7 +116,7 @@ public class AuthService {
     }
 
     public String resendOtp(ResendOtpRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + request.getEmail()));
 
@@ -135,7 +136,7 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request) {
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new InvalidCredentialsException(
                         "Invalid email or password"));
 

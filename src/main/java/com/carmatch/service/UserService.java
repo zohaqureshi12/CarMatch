@@ -8,6 +8,7 @@ import com.carmatch.exception.InvalidCredentialsException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
+import com.carmatch.util.Emails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -48,14 +49,16 @@ public class UserService {
     public UserProfileResponse updateProfile(UpdateProfileRequest request) {
         User user = getCurrentUser();
 
-        if (!user.getEmail().equals(request.getEmail()) &&
-                userRepository.existsByEmail(request.getEmail())) {
+        String email = Emails.normalize(request.getEmail());
+
+        if (!user.getEmail().equals(email) &&
+                userRepository.existsByEmail(email)) {
             throw new UserAlreadyExistsException(
                     "Email already in use: " + request.getEmail());
         }
 
         user.setName(request.getName());
-        user.setEmail(request.getEmail());
+        user.setEmail(email);
         userRepository.save(user);
 
         return mapToResponse(user);

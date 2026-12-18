@@ -180,4 +180,36 @@ class AuthServiceTest {
 
         assertTrue(ex.getMessage().contains("deactivated"));
     }
+
+    @Test
+    void register_mixedCaseEmail_isCheckedAndStoredLowercase() {
+        RegisterRequest request = new RegisterRequest();
+        request.setName("Zoa");
+        request.setEmail("Zoa@Gmail.COM");
+        request.setPassword("password123");
+
+        when(refreshTokenService.createRefreshToken(any(User.class)))
+                .thenReturn(fakeRefreshToken);
+
+        authService.register(request);
+
+        verify(userRepository).existsByEmail("zoa@gmail.com");
+        verify(userRepository).save(argThat(u -> u.getEmail().equals("zoa@gmail.com")));
+    }
+
+    @Test
+    void login_mixedCaseEmail_findsTheLowercaseAccount() {
+        LoginRequest request = new LoginRequest();
+        request.setEmail("ZOA@gmail.com");
+        request.setPassword("password123");
+
+        when(userRepository.findByEmail("zoa@gmail.com"))
+                .thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("password123", "hashedPassword123"))
+                .thenReturn(true);
+        when(refreshTokenService.createRefreshToken(any(User.class)))
+                .thenReturn(fakeRefreshToken);
+
+        assertEquals("Zoa", authService.login(request).getName());
+    }
 }
