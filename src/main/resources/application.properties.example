@@ -16,11 +16,13 @@ JWT_SECRET=CHANGE_ME
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=CHANGE_ME
 
-# Email (OTP verification)
-MAIL_HOST=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=YOUR_GMAIL_ADDRESS
-MAIL_PASSWORD=YOUR_GMAIL_APP_PASSWORD
+# Gmail API (OTP emails). ID and secret: Google Cloud Console, OAuth client of type Desktop app.
+# Refresh token: java tools\gmail-token\GmailTokenTool.java. Sender: the account that approved access.
+# No quotes and no spaces after the values.
+GMAIL_CLIENT_ID=YOUR_CLIENT_ID
+GMAIL_CLIENT_SECRET=YOUR_CLIENT_SECRET
+GMAIL_REFRESH_TOKEN=YOUR_REFRESH_TOKEN
+GMAIL_SENDER_ADDRESS=YOUR_SENDER_ADDRESS
 
 # Cloudinary (car images)
 CLOUDINARY_CLOUD_NAME=YOUR_CLOUD_NAME
