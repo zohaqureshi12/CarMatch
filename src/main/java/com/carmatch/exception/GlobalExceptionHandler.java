@@ -104,6 +104,46 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error(ex.getMessage()));
     }
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiResponse<Object>> handleBadRequest(BadRequestException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Object>> handleTooLarge(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(ApiResponse.error("The file is too large. The maximum is 5MB."));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ApiResponse<Object>> handleBrokenUpload(
+            org.springframework.web.multipart.MultipartException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error("The upload could not be read."));
+    }
+
+    // Spring's own errors already know their status: unknown URL 404, wrong method 405,
+    // missing file or parameter 400, wrong content type 415.
+    @ExceptionHandler({
+            org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.HttpRequestMethodNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeException.class,
+            org.springframework.web.bind.ServletRequestBindingException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    public ResponseEntity<ApiResponse<Object>> handleSpringErrors(Exception ex) {
+        org.springframework.web.ErrorResponse error = (org.springframework.web.ErrorResponse) ex;
+        String message = switch (error.getStatusCode().value()) {
+            case 404 -> "Not found";
+            case 405 -> "This method is not allowed here";
+            case 415 -> "Unsupported content type";
+            default -> "A required part of the request is missing or invalid";
+        };
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders())
+                .body(ApiResponse.error(message));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Object>> handleGeneric(Exception ex) {
         // Log the real error internally so we can debug it

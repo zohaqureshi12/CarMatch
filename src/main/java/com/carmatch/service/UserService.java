@@ -4,7 +4,7 @@ import com.carmatch.dto.request.ChangePasswordRequest;
 import com.carmatch.dto.request.UpdateProfileRequest;
 import com.carmatch.dto.response.UserProfileResponse;
 import com.carmatch.entity.User;
-import com.carmatch.exception.InvalidCredentialsException;
+import com.carmatch.exception.BadRequestException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
@@ -69,12 +69,12 @@ public class UserService {
 
         if (!passwordEncoder.matches(
                 request.getCurrentPassword(), user.getPassword())) {
-            throw new InvalidCredentialsException(
+            throw new BadRequestException(
                     "Current password is incorrect");
         }
 
         if (!request.getNewPassword().equals(request.getConfirmPassword())) {
-            throw new InvalidCredentialsException(
+            throw new BadRequestException(
                     "New password and confirm password do not match");
         }
 

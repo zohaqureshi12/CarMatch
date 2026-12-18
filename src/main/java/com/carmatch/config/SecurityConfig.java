@@ -1,6 +1,7 @@
 package com.carmatch.config;
 
 import com.carmatch.security.CustomUserDetailsService;
+import com.carmatch.security.JsonErrors;
 import com.carmatch.security.JwtFilter;
 import com.carmatch.security.RateLimitingFilter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -93,6 +94,12 @@ public class SecurityConfig {
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
+                // 401: we don't know who you are. 403: we do, and you may not do this.
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, e) -> JsonErrors.write(
+                                response, 401, "Please log in to continue."))
+                        .accessDeniedHandler((request, response, e) -> JsonErrors.write(
+                                response, 403, "You do not have permission to perform this action")))
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
