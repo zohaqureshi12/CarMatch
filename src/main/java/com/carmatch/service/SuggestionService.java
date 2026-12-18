@@ -168,10 +168,10 @@ public class SuggestionService {
         String budget = answers.getOrDefault("budget", "");
         double price = car.getPrice();
         boolean budgetMatch = switch (budget) {
-            case "UNDER_300K"   -> price < 300000;
-            case "300K_TO_600K" -> price >= 300000 && price < 600000;
-            case "600K_TO_1M"   -> price >= 600000 && price < 1000000;
-            case "ABOVE_1M"     -> price >= 1000000;
+            case "UNDER_500K"   -> price < 500000;
+            case "500K_TO_1M"   -> price >= 500000 && price < 1000000;
+            case "1M_TO_2M"     -> price >= 1000000 && price < 2000000;
+            case "ABOVE_2M"     -> price >= 2000000;
             default -> false;
         };
         if (budgetMatch) score += 30;
@@ -230,10 +230,10 @@ public class SuggestionService {
         String budget = answers.getOrDefault("budget", "");
         double price = car.getPrice();
         boolean budgetMatch = switch (budget) {
-            case "UNDER_300K"   -> price < 300000;
-            case "300K_TO_600K" -> price >= 300000 && price < 600000;
-            case "600K_TO_1M"   -> price >= 600000 && price < 1000000;
-            case "ABOVE_1M"     -> price >= 1000000;
+            case "UNDER_500K"   -> price < 500000;
+            case "500K_TO_1M"   -> price >= 500000 && price < 1000000;
+            case "1M_TO_2M"     -> price >= 1000000 && price < 2000000;
+            case "ABOVE_2M"     -> price >= 2000000;
             default -> false;
         };
         if (budgetMatch) reasons.add("fits your budget");

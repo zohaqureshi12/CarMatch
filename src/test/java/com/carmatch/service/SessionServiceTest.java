@@ -72,7 +72,7 @@ class SessionServiceTest {
     @Test
     void submitResponses_allSixKeysPresent_savesSuccessfully() {
         List<SubmitResponsesRequest.QuestionAnswer> answers = new ArrayList<>();
-        answers.add(qa("budget", "600K_TO_1M"));
+        answers.add(qa("budget", "500K_TO_1M"));
         answers.add(qa("fuel_type", "PETROL"));
         answers.add(qa("car_type", "HATCHBACK"));
         answers.add(qa("seating", "5"));
@@ -100,7 +100,7 @@ class SessionServiceTest {
     void submitResponses_missingOneKey_throwsException() {
         // Only 5 keys — missing "transmission"
         List<SubmitResponsesRequest.QuestionAnswer> answers = new ArrayList<>();
-        answers.add(qa("budget", "600K_TO_1M"));
+        answers.add(qa("budget", "500K_TO_1M"));
         answers.add(qa("fuel_type", "PETROL"));
         answers.add(qa("car_type", "HATCHBACK"));
         answers.add(qa("seating", "5"));
@@ -124,8 +124,8 @@ class SessionServiceTest {
     void submitResponses_duplicateKeySubmittedTwice_stillRejectedAsMissingRequired() {
         // 6 answers submitted, but "budget" sent twice and "usage" missing
         List<SubmitResponsesRequest.QuestionAnswer> answers = new ArrayList<>();
-        answers.add(qa("budget", "600K_TO_1M"));
-        answers.add(qa("budget", "ABOVE_1M")); // duplicate key
+        answers.add(qa("budget", "500K_TO_1M"));
+        answers.add(qa("budget", "ABOVE_2M")); // duplicate key
         answers.add(qa("fuel_type", "PETROL"));
         answers.add(qa("car_type", "HATCHBACK"));
         answers.add(qa("seating", "5"));
@@ -150,7 +150,7 @@ class SessionServiceTest {
         session.setStatus(SessionStatus.COMPLETED);
 
         List<SubmitResponsesRequest.QuestionAnswer> answers = new ArrayList<>();
-        answers.add(qa("budget", "600K_TO_1M"));
+        answers.add(qa("budget", "500K_TO_1M"));
         answers.add(qa("fuel_type", "PETROL"));
         answers.add(qa("car_type", "HATCHBACK"));
         answers.add(qa("seating", "5"));
@@ -170,7 +170,7 @@ class SessionServiceTest {
     @Test
     void submitResponses_sessionNotFoundOrWrongOwner_throwsException() {
         List<SubmitResponsesRequest.QuestionAnswer> answers = new ArrayList<>();
-        answers.add(qa("budget", "600K_TO_1M"));
+        answers.add(qa("budget", "500K_TO_1M"));
         answers.add(qa("fuel_type", "PETROL"));
         answers.add(qa("car_type", "HATCHBACK"));
         answers.add(qa("seating", "5"));

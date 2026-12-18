@@ -99,10 +99,10 @@ public class RecommendationService {
 
         boolean budgetMatch = false;
         switch (budget) {
-            case "UNDER_300K"    -> budgetMatch = price < 300000;
-            case "300K_TO_600K"  -> budgetMatch = price >= 300000 && price < 600000;
-            case "600K_TO_1M"    -> budgetMatch = price >= 600000 && price < 1000000;
-            case "ABOVE_1M"      -> budgetMatch = price >= 1000000;
+            case "UNDER_500K"    -> budgetMatch = price < 500000;
+            case "500K_TO_1M"    -> budgetMatch = price >= 500000 && price < 1000000;
+            case "1M_TO_2M"      -> budgetMatch = price >= 1000000 && price < 2000000;
+            case "ABOVE_2M"      -> budgetMatch = price >= 2000000;
         }
         if (budgetMatch) {
             score += 30;

@@ -60,7 +60,7 @@ public class SessionService {
         List<Map<String, Object>> questions = new ArrayList<>();
 
         questions.add(createQuestion("budget", "What is your total budget?",
-                List.of("UNDER_300K", "300K_TO_600K", "600K_TO_1M", "ABOVE_1M")));
+                List.of("UNDER_500K", "500K_TO_1M", "1M_TO_2M", "ABOVE_2M")));
 
         questions.add(createQuestion("fuel_type", "Which fuel type do you prefer?",
                 List.of("PETROL", "DIESEL", "ELECTRIC", "HYBRID", "NO_PREFERENCE")));
