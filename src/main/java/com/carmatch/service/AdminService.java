@@ -5,9 +5,9 @@ import com.carmatch.entity.User;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.repository.SessionRepository;
 import com.carmatch.repository.UserRepository;
+import com.carmatch.util.Pages;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -38,7 +38,7 @@ public class AdminService {
 
     // List All Users (Paginated)
     public Page<UserProfileResponse> getAllUsers(int page, int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
+        Pageable pageable = Pages.of(page, size, Sort.by("id"));
         return userRepository.findAll(pageable)
                 .map(this::mapToResponse);
     }

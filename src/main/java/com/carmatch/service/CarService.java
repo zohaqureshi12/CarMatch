@@ -9,11 +9,12 @@ import com.carmatch.enums.CarStatus;
 import com.carmatch.enums.CarType;
 import com.carmatch.enums.FuelType;
 import com.carmatch.enums.TransmissionType;
+import com.carmatch.exception.BadRequestException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.repository.CarRepository;
+import com.carmatch.util.Pages;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,9 @@ import java.util.stream.Collectors;
 
 @Service
 public class CarService {
+
+    private static final List<String> SORT_FIELDS =
+            List.of("price", "year", "brand", "model", "mileage", "seatingCapacity");
 
     @Autowired
     private CarRepository carRepository;
@@ -194,12 +198,16 @@ public class CarService {
             String sortBy,
             String sortDir) {
 
+        if (!SORT_FIELDS.contains(sortBy)) {
+            throw new BadRequestException("sortBy must be one of " + SORT_FIELDS);
+        }
+
         Sort sort = sortDir.equalsIgnoreCase("desc")
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
         // Tie-break by id, or cars with equal values could repeat or vanish between pages
-        Pageable pageable = PageRequest.of(page, size, sort.and(Sort.by("id")));
+        Pageable pageable = Pages.of(page, size, sort.and(Sort.by("id")));
 
         return carRepository.searchCars(
                         keyword, fuelType, carType,
