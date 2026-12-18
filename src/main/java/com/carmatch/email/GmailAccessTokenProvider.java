@@ -74,7 +74,7 @@ public class GmailAccessTokenProvider {
         } catch (RestClientResponseException e) {
             throw explain(e);
         } catch (RestClientException e) {
-            throw new EmailSendException(EmailSendException.UNAVAILABLE,
+            throw new EmailSendException(EmailSendException.GMAIL_UNAVAILABLE,
                     "Could not reach Google's token service (timeout or network error).", true);
         }
 
@@ -92,7 +92,7 @@ public class GmailAccessTokenProvider {
     private static EmailSendException explain(RestClientResponseException e) {
         int status = e.getStatusCode().value();
         if (status >= 500 || status == 429) {
-            return new EmailSendException(EmailSendException.UNAVAILABLE,
+            return new EmailSendException(EmailSendException.GMAIL_UNAVAILABLE,
                     "Google's token service answered " + status + ".", true);
         }
         String error = parse(e.getResponseBodyAsString()).path("error").asText("unknown");

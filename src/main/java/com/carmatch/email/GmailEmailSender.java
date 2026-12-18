@@ -91,7 +91,7 @@ public class GmailEmailSender implements EmailSender {
             throw e;
         } catch (RestClientException e) {
             // After a timeout the email may already be on its way. A second copy of the same code is harmless.
-            throw new EmailSendException(EmailSendException.UNAVAILABLE,
+            throw new EmailSendException(EmailSendException.GMAIL_UNAVAILABLE,
                     "Could not reach the Gmail API (timeout or network error).", true);
         }
     }
@@ -103,7 +103,7 @@ public class GmailEmailSender implements EmailSender {
         boolean retryable = status >= 500 || status == 429
                 || (status == 403 && RATE_LIMITS.contains(reason));
         return new EmailSendException(
-                retryable ? EmailSendException.UNAVAILABLE : EmailSendException.SEND_FAILED,
+                retryable ? EmailSendException.GMAIL_UNAVAILABLE : EmailSendException.SEND_FAILED,
                 "The Gmail API answered " + status + " (" + reason + ").", retryable);
     }
 
@@ -112,7 +112,7 @@ public class GmailEmailSender implements EmailSender {
             Thread.sleep(duration);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new EmailSendException(EmailSendException.UNAVAILABLE,
+            throw new EmailSendException(EmailSendException.GMAIL_UNAVAILABLE,
                     "Stopped before the next attempt because the app is shutting down.", false);
         }
     }
