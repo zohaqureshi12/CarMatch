@@ -11,6 +11,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminService {
@@ -20,6 +21,9 @@ public class AdminService {
 
     @Autowired
     private SessionRepository sessionRepository;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
 
     private UserProfileResponse mapToResponse(User user) {
         UserProfileResponse response = new UserProfileResponse();
@@ -48,6 +52,7 @@ public class AdminService {
     }
 
     //  Deactivate User
+    @Transactional
     public UserProfileResponse deactivateUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -60,6 +65,7 @@ public class AdminService {
 
         user.setIsActive(false);
         userRepository.save(user);
+        refreshTokenService.revokeAll(user);
         return mapToResponse(user);
     }
 

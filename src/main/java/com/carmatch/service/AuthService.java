@@ -10,13 +10,12 @@ import com.carmatch.entity.User;
 import com.carmatch.enums.Role;
 import com.carmatch.exception.InvalidCredentialsException;
 import com.carmatch.exception.ResourceNotFoundException;
+import com.carmatch.exception.TokenRefreshException;
 import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
-import com.carmatch.security.CustomUserDetailsService;
 import com.carmatch.security.JwtUtil;
 import com.carmatch.util.Emails;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import com.carmatch.dto.request.ResendOtpRequest;
@@ -41,9 +40,6 @@ public class AuthService {
 
     @Autowired
     private EmailService emailService;
-
-    @Autowired
-    private CustomUserDetailsService userDetailsService;
 
     @Autowired
     private RefreshTokenService refreshTokenService;
@@ -71,22 +67,7 @@ public class AuthService {
 
         emailService.sendOtpEmail(user.getEmail(), otp);
 
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String token = jwtUtil.generateToken(userDetails);
-
-        // Issue a refresh token alongside the access token so the client
-        // can silently renew access after the short-lived JWT expires.
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
-
-        AuthResponse response = new AuthResponse(
-                token,
-                user.getId(),
-                user.getRole().name(),
-                user.getName()
-        );
-        response.setRefreshToken(refreshToken.getToken());
-        return response;
+        return issueTokens(user);
     }
 
     private String generateOtp() {
@@ -146,35 +127,35 @@ public class AuthService {
                 .orElseThrow(() -> new InvalidCredentialsException(
                         "Invalid email or password"));
 
-        if (!user.getIsActive()) {
-            throw new InvalidCredentialsException(
-                    "Your account has been deactivated");
-        }
-
-        if (!user.getIsEmailVerified()) {
-            throw new InvalidCredentialsException(
-                    "Please verify your email before logging in. Check your inbox for the OTP.");
-        }
-
-        if (!passwordEncoder.matches(
+        // Password first: without it, nobody learns anything about the account's status
+        if (user.getIsDeleted() || !passwordEncoder.matches(
                 request.getPassword(), user.getPassword())) {
             throw new InvalidCredentialsException(
                     "Invalid email or password");
         }
 
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String token = jwtUtil.generateToken(userDetails);
+        if (!user.getIsActive()) {
+            throw new InvalidCredentialsException(
+                    "Your account has been deactivated");
+        }
 
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
+        if (!user.canLogIn()) {
+            throw new InvalidCredentialsException(
+                    "Please verify your email before logging in. Check your inbox for the OTP.");
+        }
 
+        return issueTokens(user);
+    }
+
+    private AuthResponse issueTokens(User user) {
         AuthResponse response = new AuthResponse(
-                token,
+                jwtUtil.generateToken(user),
                 user.getId(),
                 user.getRole().name(),
                 user.getName()
         );
-        response.setRefreshToken(refreshToken.getToken());
+        // The refresh token lets the client renew access after the JWT expires.
+        response.setRefreshToken(refreshTokenService.createRefreshToken(user).getToken());
         return response;
     }
 
@@ -186,14 +167,13 @@ public class AuthService {
         refreshTokenService.verifyExpiration(oldToken);
 
         User user = oldToken.getUser();
+        if (!user.canLogIn()) {
+            throw new TokenRefreshException(
+                    "This account can no longer log in.");
+        }
 
         RefreshToken newRefreshToken = refreshTokenService.rotateToken(oldToken);
-
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String newAccessToken = jwtUtil.generateToken(userDetails);
-
-        return new RefreshTokenResponse(newAccessToken, newRefreshToken.getToken());
+        return new RefreshTokenResponse(jwtUtil.generateToken(user), newRefreshToken.getToken());
     }
 
     // Logs out just this one device/session by deleting its refresh token.

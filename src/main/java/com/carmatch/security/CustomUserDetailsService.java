@@ -22,6 +22,10 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + email));
 
+        return toUserDetails(user);
+    }
+
+    static UserDetails toUserDetails(User user) {
         return new org.springframework.security.core.userdetails.User(
                 user.getEmail(),
                 user.getPassword(),

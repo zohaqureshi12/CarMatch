@@ -101,7 +101,7 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(TokenRefreshException.class)
     public ResponseEntity<ApiResponse<Object>> handleTokenRefresh(TokenRefreshException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error(ex.getMessage()));
     }
     @ExceptionHandler(BadRequestException.class)

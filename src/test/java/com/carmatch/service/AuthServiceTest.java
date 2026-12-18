@@ -9,7 +9,6 @@ import com.carmatch.enums.Role;
 import com.carmatch.exception.InvalidCredentialsException;
 import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
-import com.carmatch.security.CustomUserDetailsService;
 import com.carmatch.security.JwtUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
@@ -37,12 +35,6 @@ class AuthServiceTest {
 
     @Mock
     private JwtUtil jwtUtil;
-
-    @Mock
-    private CustomUserDetailsService userDetailsService;
-
-    @Mock
-    private UserDetails userDetails;
 
     @Mock
     private EmailService emailService;
@@ -81,8 +73,7 @@ class AuthServiceTest {
 
         when(userRepository.existsByEmail("zoa@gmail.com")).thenReturn(false);
         when(passwordEncoder.encode("password123")).thenReturn("hashedPassword123");
-        when(userDetailsService.loadUserByUsername("zoa@gmail.com")).thenReturn(userDetails);
-        when(jwtUtil.generateToken(userDetails)).thenReturn("fake-jwt-token");
+        when(jwtUtil.generateToken(any(User.class))).thenReturn("fake-jwt-token");
         when(refreshTokenService.createRefreshToken(any(User.class)))
                 .thenReturn(fakeRefreshToken);
 
@@ -122,9 +113,7 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(existingUser));
         when(passwordEncoder.matches("password123", "hashedPassword123"))
                 .thenReturn(true);
-        when(userDetailsService.loadUserByUsername("zoa@gmail.com"))
-                .thenReturn(userDetails);
-        when(jwtUtil.generateToken(userDetails)).thenReturn("fake-jwt-token");
+        when(jwtUtil.generateToken(any(User.class))).thenReturn("fake-jwt-token");
         when(refreshTokenService.createRefreshToken(any(User.class)))
                 .thenReturn(fakeRefreshToken);
 
@@ -173,6 +162,8 @@ class AuthServiceTest {
 
         when(userRepository.findByEmail("zoa@gmail.com"))
                 .thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("password123", "hashedPassword123"))
+                .thenReturn(true);
 
         InvalidCredentialsException ex = assertThrows(
                 InvalidCredentialsException.class,

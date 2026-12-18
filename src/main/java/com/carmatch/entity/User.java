@@ -42,6 +42,13 @@ public class User extends BaseEntity {
 
     public User() {}
 
+    /** Checked at login, on every request and when tokens are refreshed. */
+    public boolean canLogIn() {
+        return Boolean.TRUE.equals(isActive)
+                && Boolean.TRUE.equals(isEmailVerified)
+                && !Boolean.TRUE.equals(getIsDeleted());
+    }
+
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
 

@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserService {
@@ -22,6 +23,9 @@ public class UserService {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext()
@@ -64,6 +68,7 @@ public class UserService {
         return mapToResponse(user);
     }
 
+    @Transactional
     public void changePassword(ChangePasswordRequest request) {
         User user = getCurrentUser();
 
@@ -80,5 +85,6 @@ public class UserService {
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
+        refreshTokenService.revokeAll(user);
     }
 }
