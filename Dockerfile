@@ -7,7 +7,7 @@ COPY pom.xml .
 RUN mvn -q dependency:go-offline
 
 COPY src ./src
-# Tests need a live DB, which doesn't exist at build time
+# Tests run separately: the Postgres one needs Docker, which an image build doesn't have
 RUN mvn -q package -DskipTests
 
 # ---- Stage 2: runtime image ----

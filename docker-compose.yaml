@@ -1,0 +1,52 @@
+# Local development. Contains no secrets: values come from .env, which is never committed.
+# First time: copy src/main/resources/application.properties.example to .env and fill it in.
+#   docker compose up -d postgres redis     databases only, run the app from the IDE or mvnw
+#   docker compose up -d --build            everything
+services:
+  postgres:
+    image: postgres:17 # same major version as Supabase
+    container_name: carmatch-postgres
+    environment:
+      POSTGRES_DB: carmatch
+      POSTGRES_USER: ${DB_USERNAME:?set DB_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: carmatch-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: carmatch-app
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      # Inside Docker the database is reached by service name, not localhost
+      DB_URL: jdbc:postgresql://postgres:5432/carmatch
+
+volumes:
+  postgres_data:

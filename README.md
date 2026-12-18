@@ -18,13 +18,14 @@ Live deployment:
 |---|---|
 | Language | Java 21 |
 | Framework | Spring Boot 3.2.5 |
-| Database | MySQL 8 (hosted on Aiven, SSL required) |
+| Database | PostgreSQL 17 (Supabase in production, Docker locally) |
+| Migrations | Flyway |
 | ORM | Spring Data JPA / Hibernate |
 | Auth | Spring Security 6 + JWT (jjwt 0.12.3) |
 | Email | Brevo HTTP API (OTP verification) |
 | Image hosting | Cloudinary |
 | API docs | springdoc-openapi (Swagger UI) |
-| Testing | JUnit 5 + Mockito |
+| Testing | JUnit 5 + Mockito, H2, Testcontainers (real Postgres) |
 | Backend hosting | Render (Docker multi-stage build) |
 | Frontend | React (single-file app, built via Antigravity AI agent) |
 | Frontend hosting | Vercel |
@@ -128,16 +129,38 @@ erDiagram
 
 ## Getting Started (Local Development)
 
-1. Clone the repo and copy the properties template:
+You need Java 21 and Docker.
+
+1. Create your local settings file and fill in the placeholders. `.env` is gitignored; never commit real secrets.
    ```bash
-   cp src/main/resources/application.properties.example src/main/resources/application.properties
+   cp src/main/resources/application.properties.example .env
    ```
-2. Fill in your local MySQL credentials and a JWT secret in `application.properties` (this file is gitignored — never commit real secrets).
-3. Run:
+2. Start the databases. Postgres listens on port 5434 so it does not clash with one you already run.
    ```bash
-   ./mvnw spring-boot:run
+   docker compose up -d postgres redis
    ```
+3. Run the app with the `dev` profile. Flyway creates the tables and adds the 50 cars on the first start.
+   ```bash
+   SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+   ```
+   In PowerShell: `$env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw spring-boot:run`
+
+   Or run everything in Docker with `docker compose up -d --build`.
 4. API available at `http://localhost:8080`. Swagger UI at `http://localhost:8080/swagger-ui.html`.
+
+The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if there is no admin yet.
+
+### Profiles
+
+| Profile | Database | Settings come from |
+|---|---|---|
+| `dev` | Postgres from `docker-compose.yaml` | `.env` |
+| `prod` | Supabase | Environment variables only; a missing one stops the app from starting |
+| `test` | In-memory H2 | Dummy values, set automatically by `./mvnw test` |
+
+### Changing the database
+
+Add a new file in `src/main/resources/db/migration` named `V<next number>__what_it_does.sql`. Never edit one that has already run.
 
 ---
 
@@ -166,8 +189,11 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 
 - **Email delivery workaround:** Render's free tier blocks outbound SMTP ports, so email-based OTP delivery (via Brevo) can be unreliable in this environment. A fallback flag (`APP_EXPOSE_OTP_IN_RESPONSE`) exists to return the OTP directly in the registration API response for demo/testing purposes. This is **off by default in production** and should never be enabled in a real deployment — in a production system, OTPs would only ever be delivered via a verified email/SMS channel, never exposed via the API response.
 - **No rate limiting yet:** Auth endpoints (`/api/auth/*`) don't currently have rate limiting. In production this would be added (e.g. via Bucket4j or a Redis-backed limiter) to prevent brute-force or spam registration attempts.
-- **Cold starts:** Both the Render backend and Aiven MySQL database are on free tiers and spin down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
+- **Cold starts:** The Render backend is on a free tier and spins down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
 
 ## Testing
 
-28 unit tests across 5 test classes (JUnit 5 + Mockito), covering `AuthService`, `SessionService`, `SwipeService`, `SuggestionService`, and `RecommendationService` business logic — including edge cases like duplicate swipes, session state transitions, scoring edge cases, and auto-completion at 20 swipes.
+Run everything with `./mvnw test`. Tests never connect to a real database.
+
+- **Unit tests** (JUnit 5 + Mockito) cover the auth, session, swipe, suggestion and recommendation logic, including duplicate swipes, invalid questionnaire answers, scoring edge cases, and auto-completion at 20 swipes.
+- **`PostgresMigrationTest`** runs the real Flyway migrations on a throwaway Postgres 17 container. It is skipped when Docker is not running.
