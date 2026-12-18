@@ -1,7 +1,5 @@
 package com.carmatch.security;
 
-import com.carmatch.dto.response.ApiResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.FilterChain;
@@ -10,21 +8,34 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class RateLimitingFilter extends OncePerRequestFilter {
 
-    // One bucket per (client IP + endpoint) combination.
-    // ConcurrentHashMap is thread-safe, since multiple requests can
-    // arrive at the same time from different users.
-    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private static final int MAX_BUCKETS = 10_000;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // One bucket per (client IP + endpoint). When full, the one unused for longest is dropped,
+    // so many different addresses cannot use up the memory.
+    private final Map<String, Bucket> buckets = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Bucket> eldest) {
+                    return size() > MAX_BUCKETS;
+                }
+            });
+
+    private final ClientIpResolver clientIp;
+
+    public RateLimitingFilter(ClientIpResolver clientIp) {
+        this.clientIp = clientIp;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -32,7 +43,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                                     FilterChain filterChain)
             throws ServletException, IOException {
 
-        String path = request.getRequestURI();
+        // Decoded, like Spring does when it picks the controller: /log%69n is /login too
+        String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         Bandwidth limit = resolveLimit(path);
 
         // Not one of our rate-limited auth endpoints — pass straight through.
@@ -41,8 +53,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             return;
         }
 
-        String clientIp = request.getRemoteAddr();
-        String bucketKey = clientIp + ":" + path;
+        String bucketKey = clientIp.resolve(request) + ":" + path;
 
         Bucket bucket = buckets.computeIfAbsent(bucketKey,
                 key -> Bucket.builder().addLimit(limit).build());
@@ -50,7 +61,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
         } else {
-            sendTooManyRequests(response);
+            JsonErrors.write(response, 429,
+                    "Too many requests. Please wait a moment and try again.");
         }
     }
 
@@ -62,8 +74,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                     Bandwidth.builder().capacity(5)
                             .refillGreedy(5, Duration.ofMinutes(1)).build();
             case "/api/auth/register" ->
-                    Bandwidth.builder().capacity(3)
-                            .refillGreedy(3, Duration.ofHours(1)).build();
+                    Bandwidth.builder().capacity(10)
+                            .refillGreedy(10, Duration.ofHours(1)).build();
             case "/api/auth/resend-otp" ->
                     Bandwidth.builder().capacity(3)
                             .refillGreedy(3, Duration.ofMinutes(10)).build();
@@ -75,13 +87,5 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                             .refillGreedy(20, Duration.ofMinutes(1)).build();
             default -> null;
         };
-    }
-
-    private void sendTooManyRequests(HttpServletResponse response) throws IOException {
-        response.setStatus(429); // HTTP 429 Too Many Requests
-        response.setContentType("application/json");
-        ApiResponse<Object> body = ApiResponse.error(
-                "Too many requests. Please wait a moment and try again.");
-        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }

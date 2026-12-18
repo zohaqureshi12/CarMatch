@@ -26,4 +26,8 @@ CLOUDINARY_CLOUD_NAME=YOUR_CLOUD_NAME
 CLOUDINARY_API_KEY=YOUR_API_KEY
 CLOUDINARY_API_SECRET=YOUR_API_SECRET
 
+# Optional: how many proxies in front of the app to trust for the client's IP address.
+# Leave at 0 until it has been checked on the real host (see README, Known Limitations).
+CLIENT_IP_TRUSTED_HOPS=0
+
 # PORT is set by Render itself. Do not set it.
