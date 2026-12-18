@@ -65,7 +65,7 @@ class AuthServiceTest {
     //  Register Tests
 
     @Test
-    void register_newEmail_createsUserAndReturnsToken() {
+    void register_newEmail_createsAnUnverifiedUserWithoutTokens() {
         RegisterRequest request = new RegisterRequest();
         request.setName("Zoa");
         request.setEmail("zoa@gmail.com");
@@ -73,17 +73,11 @@ class AuthServiceTest {
 
         when(userRepository.existsByEmail("zoa@gmail.com")).thenReturn(false);
         when(passwordEncoder.encode("password123")).thenReturn("hashedPassword123");
-        when(jwtUtil.generateToken(any(User.class))).thenReturn("fake-jwt-token");
-        when(refreshTokenService.createRefreshToken(any(User.class)))
-                .thenReturn(fakeRefreshToken);
 
-        AuthResponse response = authService.register(request);
+        authService.register(request);
 
-        assertEquals("fake-jwt-token", response.getToken());
-        assertEquals("fake-refresh-token", response.getRefreshToken());
-        assertEquals("Zoa", response.getName());
-        assertEquals("USER", response.getRole());
-        verify(userRepository, times(1)).save(any(User.class));
+        verify(userRepository, times(1)).save(argThat(u -> !u.getIsEmailVerified() && u.getOtp() != null));
+        verifyNoInteractions(jwtUtil, refreshTokenService);
     }
 
     @Test
@@ -178,9 +172,6 @@ class AuthServiceTest {
         request.setName("Zoa");
         request.setEmail("Zoa@Gmail.COM");
         request.setPassword("password123");
-
-        when(refreshTokenService.createRefreshToken(any(User.class)))
-                .thenReturn(fakeRefreshToken);
 
         authService.register(request);
 

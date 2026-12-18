@@ -1,7 +1,10 @@
 package com.carmatch.migration;
 
+import com.carmatch.dto.request.SwipeRequest;
+import com.carmatch.dto.request.VerifyOtpRequest;
 import com.carmatch.dto.response.CarSummaryResponse;
 import com.carmatch.entity.Car;
+import com.carmatch.entity.RefreshToken;
 import com.carmatch.entity.Session;
 import com.carmatch.entity.Swipe;
 import com.carmatch.entity.User;
@@ -11,20 +14,37 @@ import com.carmatch.repository.SessionRepository;
 import com.carmatch.repository.SwipeRepository;
 import com.carmatch.repository.UserRepository;
 import com.carmatch.security.CustomUserDetailsService;
+import com.carmatch.exception.InvalidCredentialsException;
+import com.carmatch.exception.TokenRefreshException;
+import com.carmatch.service.AuthService;
 import com.carmatch.service.CarService;
+import com.carmatch.service.RefreshTokenService;
+import com.carmatch.service.SessionService;
+import com.carmatch.service.SuggestionService;
+import com.carmatch.service.SwipeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -158,5 +178,134 @@ class PostgresMigrationTest {
         Swipe swipe = new Swipe();
         swipe.setSession(session); swipe.setCar(car); swipe.setDirection(SwipeDirection.LIKE);
         return swipe;
+    }
+
+    // ---- Simultaneous requests. NOT_SUPPORTED: real commits, no transaction around the test. ----
+
+    @Autowired private SessionService sessionService;
+    @Autowired private SwipeService swipeService;
+    @Autowired private SuggestionService suggestionService;
+    @Autowired private RefreshTokenService refreshTokens;
+    @Autowired private AuthService authService;
+
+    /** Runs all tasks at the same moment, logged in as this user. Returns the errors. */
+    private static List<Throwable> together(String email, List<Runnable> tasks) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
+        CountDownLatch start = new CountDownLatch(1);
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+        for (Runnable task : tasks) {
+            pool.submit(() -> {
+                SecurityContextHolder.getContext().setAuthentication(
+                        new UsernamePasswordAuthenticationToken(email, null, List.of()));
+                try {
+                    start.await();
+                    task.run();
+                } catch (Throwable e) {
+                    errors.add(e);
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+        }
+        start.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS), "deadlock?");
+        return errors;
+    }
+
+    private Session activeSession(String email) {
+        Session session = new Session();
+        session.setUser(newUser(email));
+        session.setStatus(SessionStatus.ACTIVE);
+        return sessions.saveAndFlush(session);
+    }
+
+    @Test
+    void secondActiveSession_isRejected() {
+        Session first = activeSession("twice@example.com");
+        Session second = new Session();
+        second.setUser(first.getUser());
+        second.setStatus(SessionStatus.ACTIVE);
+        assertThrows(DataIntegrityViolationException.class, () -> sessions.saveAndFlush(second));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousStarts_giveOneSessionAndAClearError() throws Exception {
+        User user = newUser("starts@example.com");
+        List<Throwable> errors = together(user.getEmail(),
+                Collections.nCopies(6, () -> sessionService.startSession()));
+        assertEquals(1, sessions.findByUserId(user.getId()).size());
+        assertEquals(5, errors.size());
+        // The frontend looks for this text
+        errors.forEach(e -> assertTrue(String.valueOf(e.getMessage()).contains("already have an active session"),
+                String.valueOf(e)));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousSwipes_complete() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            Session session = activeSession("fast" + round + "@example.com");
+            List<Runnable> tasks = new ArrayList<>();
+            for (Car car : cars.findAll().subList(0, 20)) {
+                SwipeRequest request = new SwipeRequest();
+                request.setCarId(car.getId());
+                request.setDirection(SwipeDirection.LIKE);
+                tasks.add(() -> swipeService.recordSwipe(session.getId(), request));
+            }
+            assertEquals(List.of(), together("fast" + round + "@example.com", tasks));
+            assertEquals(SessionStatus.COMPLETED, sessions.findById(session.getId()).orElseThrow().getStatus());
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousSuggestionRequests_saveThreeRowsOnly() throws Exception {
+        Session session = activeSession("suggest@example.com");
+        for (Car car : cars.findAll().subList(0, 5)) {
+            swipes.save(swipe(session, car));
+        }
+        session.setStatus(SessionStatus.COMPLETED);
+        sessions.save(session);
+
+        List<Throwable> errors = together("suggest@example.com",
+                Collections.nCopies(6, () -> suggestionService.getSuggestions(session.getId())));
+
+        assertEquals(List.of(), errors);
+        assertEquals(3, jdbc.queryForObject("select count(*) from suggestions where session_id = ?",
+                Integer.class, session.getId()));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousRefreshes_useTheTokenOnce() throws Exception {
+        User user = newUser("refresh@example.com");
+        RefreshToken token = refreshTokens.createRefreshToken(user);
+        List<Throwable> errors = together(user.getEmail(),
+                Collections.nCopies(6, () -> refreshTokens.rotateToken(token)));
+        assertEquals(5, errors.size());
+        errors.forEach(e -> assertInstanceOf(TokenRefreshException.class, e)); // a 401, not a 500
+        assertEquals(1, jdbc.queryForObject("select count(*) from refresh_tokens where user_id = ?",
+                Integer.class, user.getId()));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousWrongCodes_areAllCounted() throws Exception {
+        User user = newUser("guess@example.com");
+        user.setIsEmailVerified(false);
+        user.setOtp("555555");
+        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
+        users.save(user);
+        VerifyOtpRequest request = new VerifyOtpRequest();
+        request.setEmail(user.getEmail());
+        request.setOtp("111111");
+
+        assertEquals(5, together(user.getEmail(),
+                Collections.nCopies(5, () -> authService.verifyOtp(request))).size());
+
+        request.setOtp("555555");
+        assertThrows(InvalidCredentialsException.class, () -> authService.verifyOtp(request));
     }
 }

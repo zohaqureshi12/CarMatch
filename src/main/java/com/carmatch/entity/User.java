@@ -28,6 +28,9 @@ public class User extends BaseEntity {
     private String otp;
     private java.time.LocalDateTime otpExpiry;
 
+    @Column(nullable = false)
+    private int otpAttempts;
+
     public Boolean getIsEmailVerified() { return isEmailVerified; }
     public void setIsEmailVerified(Boolean isEmailVerified) { this.isEmailVerified = isEmailVerified; }
 
@@ -41,6 +44,16 @@ public class User extends BaseEntity {
     private List<Session> sessions;
 
     public User() {}
+
+    /** A new code also clears the wrong guesses for the previous one. */
+    public void startOtp(String code, java.time.LocalDateTime expiry) {
+        otp = code;
+        otpExpiry = expiry;
+        otpAttempts = 0;
+    }
+
+    public int getOtpAttempts() { return otpAttempts; }
+    public void setOtpAttempts(int otpAttempts) { this.otpAttempts = otpAttempts; }
 
     /** Checked at login, on every request and when tokens are refreshed. */
     public boolean canLogIn() {

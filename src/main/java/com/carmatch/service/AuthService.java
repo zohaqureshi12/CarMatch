@@ -8,6 +8,7 @@ import com.carmatch.dto.response.RefreshTokenResponse;
 import com.carmatch.entity.RefreshToken;
 import com.carmatch.entity.User;
 import com.carmatch.enums.Role;
+import com.carmatch.exception.ConflictException;
 import com.carmatch.exception.InvalidCredentialsException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.TokenRefreshException;
@@ -18,6 +19,7 @@ import com.carmatch.util.Emails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.carmatch.dto.request.ResendOtpRequest;
 import com.carmatch.dto.request.VerifyOtpRequest;
 
@@ -28,6 +30,9 @@ public class AuthService {
 
     // Not java.util.Random: its next numbers can be predicted from earlier ones.
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final String TOO_MANY_WRONG_CODES =
+            "Too many wrong codes. Please request a new one.";
 
     @Autowired
     private UserRepository userRepository;
@@ -44,7 +49,8 @@ public class AuthService {
     @Autowired
     private RefreshTokenService refreshTokenService;
 
-    public AuthResponse register(RegisterRequest request) {
+    // No tokens here: the address is not verified yet. verifyOtp() returns them.
+    public void register(RegisterRequest request) {
 
         if (userRepository.existsByEmail(Emails.normalize(request.getEmail()))) {
             throw new UserAlreadyExistsException(
@@ -60,14 +66,11 @@ public class AuthService {
         user.setIsEmailVerified(false);
 
         String otp = generateOtp();
-        user.setOtp(otp);
-        user.setOtpExpiry(java.time.LocalDateTime.now().plusMinutes(10));
+        user.startOtp(otp, java.time.LocalDateTime.now().plusMinutes(10));
 
         userRepository.save(user);
 
         emailService.sendOtpEmail(user.getEmail(), otp);
-
-        return issueTokens(user);
     }
 
     private String generateOtp() {
@@ -75,17 +78,32 @@ public class AuthService {
         return String.valueOf(otp);
     }
 
-    public String verifyOtp(VerifyOtpRequest request) {
-        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
+    // noRollbackFor: a wrong code throws, but the attempt must still be saved
+    @Transactional(noRollbackFor = InvalidCredentialsException.class)
+    public AuthResponse verifyOtp(VerifyOtpRequest request) {
+        User user = userRepository.findAndLockByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + request.getEmail()));
 
+        // Never return tokens here: knowing an email address would be enough to log in
         if (user.getIsEmailVerified()) {
-            return "Email is already verified";
+            throw new ConflictException("Email is already verified. Please log in.");
+        }
+
+        if (!user.getIsActive() || user.getIsDeleted()) {
+            throw new InvalidCredentialsException(
+                    "Your account has been deactivated");
+        }
+
+        if (user.getOtpAttempts() >= MAX_OTP_ATTEMPTS) {
+            throw new InvalidCredentialsException(TOO_MANY_WRONG_CODES);
         }
 
         if (user.getOtp() == null || !user.getOtp().equals(request.getOtp())) {
-            throw new InvalidCredentialsException("Invalid OTP");
+            user.setOtpAttempts(user.getOtpAttempts() + 1);
+            userRepository.save(user);
+            throw new InvalidCredentialsException(
+                    user.getOtpAttempts() >= MAX_OTP_ATTEMPTS ? TOO_MANY_WRONG_CODES : "Invalid OTP");
         }
 
         if (user.getOtpExpiry().isBefore(java.time.LocalDateTime.now())) {
@@ -94,11 +112,10 @@ public class AuthService {
         }
 
         user.setIsEmailVerified(true);
-        user.setOtp(null);
-        user.setOtpExpiry(null);
+        user.startOtp(null, null);
         userRepository.save(user);
 
-        return "Email verified successfully";
+        return issueTokens(user);
     }
 
     public String resendOtp(ResendOtpRequest request) {
@@ -111,8 +128,7 @@ public class AuthService {
         }
 
         String otp = generateOtp();
-        user.setOtp(otp);
-        user.setOtpExpiry(java.time.LocalDateTime.now().plusMinutes(10));
+        user.startOtp(otp, java.time.LocalDateTime.now().plusMinutes(10));
         userRepository.save(user);
 
         emailService.sendOtpEmail(user.getEmail(), otp);
