@@ -262,7 +262,7 @@ class RecommendationServiceTest {
             c.setYear(2023);
             cars.add(c);
         }
-        when(carRepository.findByStatusAndIsDeletedFalse(CarStatus.APPROVED))
+        when(carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED))
                 .thenReturn(cars);
 
         when(carService.mapToCarSummaryResponse(any()))

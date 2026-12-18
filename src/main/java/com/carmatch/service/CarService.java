@@ -158,7 +158,7 @@ public class CarService {
 
     // Get All Cars (Admin)
     public List<CarSummaryResponse> getAllCarsAdmin() {
-        return carRepository.findAll()
+        return carRepository.findAll(Sort.by("id"))
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -166,7 +166,7 @@ public class CarService {
 
     // Get Pending Cars (Admin)
     public List<CarSummaryResponse> getPendingCars() {
-        return carRepository.findByStatusAndIsDeletedFalse(CarStatus.PENDING)
+        return carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.PENDING)
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -174,7 +174,7 @@ public class CarService {
 
     // Get Approved Cars (User)
     public List<CarSummaryResponse> getApprovedCars() {
-        return carRepository.findByStatusAndIsDeletedFalse(CarStatus.APPROVED)
+        return carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED)
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -198,7 +198,8 @@ public class CarService {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        // Tie-break by id, or cars with equal values could repeat or vanish between pages
+        Pageable pageable = PageRequest.of(page, size, sort.and(Sort.by("id")));
 
         return carRepository.searchCars(
                         keyword, fuelType, carType,

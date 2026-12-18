@@ -14,12 +14,12 @@ import java.util.List;
 
 public interface CarRepository extends JpaRepository<Car, Long> {
 
-    List<Car> findByStatusAndIsDeletedFalse(CarStatus status);
+    List<Car> findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus status);
     List<Car> findByIsDeletedFalse();
 
     @Query("SELECT c FROM Car c WHERE c.status = 'APPROVED' AND c.isDeleted = false " +
-            "AND (:keyword IS NULL OR LOWER(c.brand) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
-            "OR LOWER(c.model) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+            "AND (CAST(:keyword AS string) IS NULL OR LOWER(c.brand) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) " +
+            "OR LOWER(c.model) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))) " +
             "AND (:fuelType IS NULL OR c.fuelType = :fuelType) " +
             "AND (:carType IS NULL OR c.carType = :carType) " +
             "AND (:transmission IS NULL OR c.transmission = :transmission) " +

@@ -122,8 +122,9 @@ public class SuggestionService {
         // 7. Re-score liked cars using same algorithm
         // Sort by score descending, take top 2
         List<Car> topCars = likedCars.stream()
-                .sorted(Comparator.comparingDouble(car ->
-                        -calculateScore(car, answerMap)))
+                .sorted(Comparator.comparingDouble((Car car) ->
+                        -calculateScore(car, answerMap))
+                        .thenComparing(Car::getId))
                 .limit(3)
                 .collect(Collectors.toList());
 

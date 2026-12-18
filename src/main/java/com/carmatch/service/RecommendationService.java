@@ -70,7 +70,7 @@ public class RecommendationService {
 
 
         List<Car> allCars = carRepository
-                .findByStatusAndIsDeletedFalse(CarStatus.APPROVED);
+                .findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED);
 
         if (allCars.isEmpty()) {
             throw new ResourceNotFoundException(
@@ -78,6 +78,7 @@ public class RecommendationService {
         }
 
 
+        // Cars arrive in id order and sorted() is stable, so equal scores stay in id order
         return allCars.stream()
                 .map(car -> scoreCar(car, answerMap))
                 .sorted(Comparator.comparingDouble(
