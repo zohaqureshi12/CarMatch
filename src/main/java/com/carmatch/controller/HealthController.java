@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.sql.DataSource;
 import java.util.Map;
 
 /** Public, so it says nothing except whether the app and its database work. */
@@ -20,8 +21,9 @@ public class HealthController {
 
     private final JdbcTemplate jdbc;
 
-    public HealthController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public HealthController(DataSource dataSource) {
+        jdbc = new JdbcTemplate(dataSource); // its own, so the short timeout applies only here
+        jdbc.setQueryTimeout(5);
     }
 
     @GetMapping("/health")
