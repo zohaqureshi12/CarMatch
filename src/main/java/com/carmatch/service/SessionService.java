@@ -6,6 +6,7 @@ import com.carmatch.entity.Session;
 import com.carmatch.entity.User;
 import com.carmatch.entity.UserResponse;
 import com.carmatch.enums.SessionStatus;
+import com.carmatch.exception.InvalidAnswerException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.SessionAlreadyActiveException;
 import com.carmatch.repository.SessionRepository;
@@ -148,6 +149,8 @@ public class SessionService {
             }
         }
 
+        validateAnswerValues(request.getResponses());
+
         // Delete existing responses if resubmitting
         userResponseRepository.deleteAll(
                 userResponseRepository.findBySessionId(sessionId));
@@ -166,6 +169,25 @@ public class SessionService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Session not found with id: " + sessionId));
         return mapToSessionResponse(updatedSession);
+    }
+
+    // Only values offered by getQuestions() are accepted. An unknown value would
+    // otherwise be saved and silently score nothing in the recommendations.
+    private void validateAnswerValues(List<SubmitResponsesRequest.QuestionAnswer> answers) {
+        Map<String, List<?>> allowed = new LinkedHashMap<>();
+        for (Map<String, Object> question : getQuestions()) {
+            allowed.put((String) question.get("questionKey"), (List<?>) question.get("options"));
+        }
+
+        for (SubmitResponsesRequest.QuestionAnswer answer : answers) {
+            List<?> options = allowed.get(answer.getQuestionKey());
+            String value = answer.getAnswerValue();
+            if (value == null || !options.contains(value)) {
+                throw new InvalidAnswerException(
+                        "Invalid answer for '" + answer.getQuestionKey() + "': " + value
+                                + ". Allowed values: " + options);
+            }
+        }
     }
 
     public SessionResponse getSession(Long sessionId) {

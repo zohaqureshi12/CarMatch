@@ -39,6 +39,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
+    @ExceptionHandler(InvalidAnswerException.class)
+    public ResponseEntity<ApiResponse<Object>> handleInvalidAnswer(InvalidAnswerException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
     @ExceptionHandler(DuplicateSwipeException.class)
     public ResponseEntity<ApiResponse<Object>> handleDuplicateSwipe(DuplicateSwipeException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
