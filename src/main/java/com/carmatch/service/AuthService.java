@@ -22,8 +22,13 @@ import org.springframework.stereotype.Service;
 import com.carmatch.dto.request.ResendOtpRequest;
 import com.carmatch.dto.request.VerifyOtpRequest;
 
+import java.security.SecureRandom;
+
 @Service
 public class AuthService {
+
+    // Not java.util.Random: its next numbers can be predicted from earlier ones.
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     @Autowired
     private UserRepository userRepository;
@@ -85,7 +90,7 @@ public class AuthService {
     }
 
     private String generateOtp() {
-        int otp = 100000 + new java.util.Random().nextInt(900000);
+        int otp = 100000 + RANDOM.nextInt(900000);
         return String.valueOf(otp);
     }
 
@@ -131,7 +136,8 @@ public class AuthService {
 
         emailService.sendOtpEmail(user.getEmail(), otp);
 
-        return "OTP resent successfully";
+        // The email goes out in the background, so this cannot promise that it arrived.
+        return "A new code is on its way. If it doesn't arrive in a minute, request another.";
     }
 
     public AuthResponse login(LoginRequest request) {
