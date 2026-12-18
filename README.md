@@ -53,6 +53,7 @@ erDiagram
         Boolean isEmailVerified
         String otp
         LocalDateTime otpExpiry
+        int otpAttempts
     }
 
     CAR {
@@ -108,22 +109,25 @@ erDiagram
 
 **Key relationship notes:**
 - `Car` has **no direct link to `User`** — cars are only connected to users indirectly, through `Swipe` and `Suggestion` records tied to a `Session`.
-- `Swipe` has a unique constraint on `(session_id, car_id)` — a user can't swipe the same car twice in one session (enforced at both the application layer and the database).
+- `Swipe` has a unique constraint on `(session_id, car_id)` — a user can't swipe the same car twice in one session (enforced by the database). Sending the same swipe again returns the first one.
+- A user can have only one `ACTIVE` session (unique partial index `uk_sessions_one_active_per_user`).
 - All entities extend `BaseEntity`, which provides `id`, `createdAt`, `updatedAt`, and `isDeleted` (soft delete pattern).
 
 ---
 
 ## Core Features
 
-- **Auth:** Register/login with JWT, email OTP verification (10-minute expiry), resend OTP, BCrypt password hashing
+- **Auth:** Register/login with JWT (the subject is the user id), email OTP verification (10-minute expiry, 5 wrong tries per code), resend OTP, BCrypt password hashing. Tokens are issued by `login` and `verify-otp`, not by `register`.
+- **Account status:** Checked on every request. Deactivation and password changes revoke all refresh tokens.
 - **Questionnaire:** 6 fixed preference questions (budget, fuel type, car type, seating, usage, transmission)
-- **Swipe sessions:** LIKE/PASS per car, duplicate-swipe protection, auto-completes at 20 swipes
+- **Swipe sessions:** LIKE/PASS per car, repeated swipes are safe, auto-completes after 20 swipes or after every approved car, or early with `POST /api/sessions/{id}/complete`
 - **Recommendation engine:** Weighted scoring out of 115 points (budget 30, fuel type 25, car type 20, seating 15, usage 10, transmission 10, recency bonus 5)
 - **Suggestions:** Top 3 liked cars re-ranked with generated natural-language reasoning
 - **Browse/search:** Keyword search, filters (fuel/type/transmission/price/seats), pagination, sorting
 - **History:** Past sessions, full session detail (answers + swipes + suggestions), all suggestions across sessions
 - **Admin panel:** Car CRUD + approve/reject workflow, user management (list/deactivate/activate), admin-cannot-deactivate-admin safety check
-- **Global exception handling:** Consistent `{status, message, data}` response envelope across all endpoints, including validation errors, auth errors, and a generic 500 fallback
+- **Global exception handling:** Consistent `{status, message, data}` response envelope across all endpoints, including validation errors, auth errors (401 not logged in, 403 not allowed), and a generic 500 fallback
+- **Dates:** Sent in UTC with offset, for example `2026-12-19T10:00:00Z`
 
 ---
 
@@ -195,7 +199,7 @@ All endpoints (except `/api/auth/**` and `/api/health`) require a `Bearer <JWT>`
 
 | Area | Base path |
 |---|---|
-| Auth | `/api/auth/*` (register, login, verify-otp, resend-otp) |
+| Auth | `/api/auth/*` (register, login, verify-otp, resend-otp, refresh, logout) |
 | User profile | `/api/users/me` |
 | Cars (user) | `/api/cars/*` |
 | Cars (admin) | `/api/admin/cars/*` |
@@ -213,7 +217,8 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 ## Known Limitations (Demo Tradeoffs)
 
 - **Email delivery:** OTP emails are sent in the background through a Google Apps Script relay over HTTPS, because Render's free tier blocks SMTP. A free Gmail account can send about 100 emails a day this way. If an email fails, registration still succeeds and the user asks for a new code with `/api/auth/resend-otp`.
-- **Rate limiting is per IP and in memory:** `/api/auth/*` is limited with Bucket4j. Limits reset on restart, and the app does not yet read the client's address from Render's proxy, so users there may share one limit.
+- **Rate limiting is per IP and in memory:** `/api/auth/*` is limited with Bucket4j. Limits reset on restart. Behind a proxy all users share one limit until `CLIENT_IP_TRUSTED_HOPS` is set to the number of trusted `X-Forwarded-For` entries, counted from the right. A value that is too high lets clients fake their address, so check the real headers first.
+- **Changed email addresses are not verified:** A new address only has to be unused.
 - **Cold starts:** The Render backend is on a free tier and spins down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
 
 ## Testing
@@ -221,5 +226,6 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 Run everything with `./mvnw test`. Tests never connect to a real database.
 
 - **Unit tests** (JUnit 5 + Mockito) cover the auth, session, swipe, suggestion and recommendation logic, including duplicate swipes, invalid questionnaire answers, scoring edge cases, and auto-completion at 20 swipes.
+- **API tests** (`com.carmatch.api`) call the real endpoints without a test transaction, so missing transactions in the app show up.
 - **Email tests** mock the relay, and the `test` profile uses a fake sender, so no email is ever sent.
-- **`PostgresMigrationTest`** runs the real Flyway migrations on a throwaway Postgres 17 container. It is skipped when Docker is not running.
+- **`PostgresMigrationTest`** and **`DuplicateSessionMigrationTest`** run the real Flyway migrations on a throwaway Postgres 17 container, including simultaneous requests. They are skipped when Docker is not running.
