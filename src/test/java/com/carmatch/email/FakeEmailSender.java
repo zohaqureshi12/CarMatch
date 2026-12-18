@@ -12,7 +12,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 @Profile("test")
 public class FakeEmailSender implements EmailSender {
 
-    public record Email(String to, String subject, String text, String html) {}
+    public record Email(String to, String code) {}
 
     /** Every send, including the ones that then fail. */
     public final BlockingQueue<Email> attempts = new LinkedBlockingQueue<>();
@@ -26,7 +26,7 @@ public class FakeEmailSender implements EmailSender {
     }
 
     @Override
-    public void send(String to, String subject, String text, String html) {
+    public void sendCode(String to, String code) {
         CountDownLatch latch = blockUntil;
         if (latch != null) {
             try {
@@ -35,7 +35,7 @@ public class FakeEmailSender implements EmailSender {
                 Thread.currentThread().interrupt();
             }
         }
-        attempts.add(new Email(to, subject, text, html));
+        attempts.add(new Email(to, code));
         if (failure != null) {
             throw failure;
         }

@@ -77,25 +77,21 @@ class OtpEmailFlowTest {
     }
 
     @Test
-    void emailHoldsTheSavedCodeInBothFormats() throws Exception {
+    void theSavedCodeIsSentToTheUserAndWorks() throws Exception {
         register().andExpect(status().isOk());
 
         FakeEmailSender.Email sent = nextEmail();
         String otp = user().getOtp();
         assertTrue(otp.matches("[1-9]\\d{5}"), otp);
         assertEquals(email, sent.to());
-        assertEquals("CarMatch - Verify Your Email", sent.subject());
-        for (String body : new String[]{sent.text(), sent.html()}) {
-            assertTrue(body.contains(otp));
-            assertTrue(body.contains("expires in 10 minutes"));
-        }
+        assertEquals(otp, sent.code());
         verify(otp).andExpect(status().isOk());
         assertTrue(user().getIsEmailVerified());
     }
 
     @Test
     void failedEmailDoesNotBreakRegisterAndResendRecovers(CapturedOutput output) throws Exception {
-        sender.failure = new EmailSendException(EmailSendException.REFRESH_TOKEN_INVALID, "regenerate it", false);
+        sender.failure = new EmailSendException(EmailSendException.QUOTA_EXCEEDED, "none left", false);
 
         register().andExpect(status().isOk());
         nextEmail();
@@ -106,16 +102,16 @@ class OtpEmailFlowTest {
 
         sender.failure = null;
         resend().andExpect(status().isOk());
-        String lastOtp = nextEmail().text().replaceAll("(?s).*code is: (\\d{6}).*", "$1");
+        String lastOtp = nextEmail().code();
         assertEquals(user().getOtp(), lastOtp);
         verify(lastOtp).andExpect(status().isOk());
 
         // The two failures were logged before the last email, or are about to be.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (output.getAll().split("GMAIL_REFRESH_TOKEN_INVALID", -1).length < 3 && System.nanoTime() < deadline) {
+        while (output.getAll().split("RELAY_QUOTA_EXCEEDED", -1).length < 3 && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
-        assertEquals(2, output.getAll().split("GMAIL_REFRESH_TOKEN_INVALID", -1).length - 1);
+        assertEquals(2, output.getAll().split("RELAY_QUOTA_EXCEEDED", -1).length - 1);
         assertFalse(output.getAll().contains(email), "full address in the log");
         assertFalse(output.getAll().contains(firstOtp), "code in the log");
         assertFalse(output.getAll().contains(lastOtp), "code in the log");

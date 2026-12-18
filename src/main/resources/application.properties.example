@@ -16,13 +16,10 @@ JWT_SECRET=CHANGE_ME
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=CHANGE_ME
 
-# Gmail API (OTP emails). ID and secret: Google Cloud Console, OAuth client of type Desktop app.
-# Refresh token: java tools\gmail-token\GmailTokenTool.java. Sender: the account that approved access.
-# No quotes and no spaces after the values.
-GMAIL_CLIENT_ID=YOUR_CLIENT_ID
-GMAIL_CLIENT_SECRET=YOUR_CLIENT_SECRET
-GMAIL_REFRESH_TOKEN=YOUR_REFRESH_TOKEN
-GMAIL_SENDER_ADDRESS=YOUR_SENDER_ADDRESS
+# OTP emails: the /exec URL of the deployed tools/email-relay/Code.gs, and the same secret as
+# its script property RELAY_SECRET (32 characters or more). Setup steps are in README.md.
+EMAIL_RELAY_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
+EMAIL_RELAY_SECRET=CHANGE_ME
 
 # Cloudinary (car images)
 CLOUDINARY_CLOUD_NAME=YOUR_CLOUD_NAME
