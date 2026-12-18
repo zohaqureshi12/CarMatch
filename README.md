@@ -22,7 +22,7 @@ Live deployment:
 | Migrations | Flyway |
 | ORM | Spring Data JPA / Hibernate |
 | Auth | Spring Security 6 + JWT (jjwt 0.12.3) |
-| Email | Gmail API over HTTPS (OTP verification) |
+| Email | Google Apps Script relay over HTTPS (OTP verification) |
 | Image hosting | Cloudinary |
 | API docs | springdoc-openapi (Swagger UI) |
 | Testing | JUnit 5 + Mockito, H2, Testcontainers (real Postgres) |
@@ -160,21 +160,27 @@ The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASS
 
 ### Email setup
 
-OTP emails need a Gmail account and a Google OAuth client of type "Desktop app" with only the `gmail.send` scope. Publish the OAuth app ("In production") before creating the token, otherwise the token expires after 7 days. Then run this in your own terminal and put the result in `.env`:
+OTP emails are sent by a small Google Apps Script (`tools/email-relay/Code.gs`) that runs in a dedicated Gmail account. The app calls it over HTTPS with only the address and the 6-digit code. The wording of the email is in the script.
 
-```powershell
-java tools\gmail-token\GmailTokenTool.java
-```
+1. In `script.google.com`, signed in to that Gmail account, create a project and paste in `Code.gs`.
+2. In **Project Settings > Script Properties**, add `RELAY_SECRET` with a random value of 32 characters or more.
+3. Run `checkSetup` once and allow it to send email.
+4. **Deploy > New deployment > Web app**, execute as **Me**, access **Anyone**. Copy the URL that ends in `/exec`.
+5. Set `EMAIL_RELAY_URL` to that URL and `EMAIL_RELAY_SECRET` to the same secret.
 
-At startup the log shows `GMAIL_TOKEN_OK` or the reason it failed:
+To change the script later without changing the URL: **Deploy > Manage deployments > Edit > Version: New version**. To change the secret, update the script property and `EMAIL_RELAY_SECRET` together.
+
+At startup the log shows `RELAY_OK` with the number of emails left today, or the reason it failed:
 
 | Search the log for | Meaning |
 |---|---|
-| `GMAIL_REFRESH_TOKEN_INVALID` | Token expired or revoked: run the tool again and update `GMAIL_REFRESH_TOKEN` |
-| `GMAIL_CLIENT_INVALID` | Wrong client ID or secret |
-| `GMAIL_TOKEN_FAILED` | Google refused the token request for another reason, shown in the line |
-| `GMAIL_SEND_FAILED` | Gmail refused the email, for example a missing permission |
-| `GMAIL_UNAVAILABLE` | Timeout, rate limit or Google error, after 3 attempts |
+| `RELAY_AUTH_FAILED` | `EMAIL_RELAY_SECRET` and `RELAY_SECRET` are different |
+| `RELAY_QUOTA_EXCEEDED` | No emails left today |
+| `RELAY_QUOTA_LOW` | Fewer than 20 emails left at startup |
+| `RELAY_NOT_CONFIGURED` | `RELAY_SECRET` is missing or too short |
+| `RELAY_REJECTED` | The script refused the address or the code |
+| `RELAY_BAD_DEPLOYMENT` | Wrong URL, access is not "Anyone", or an old script version |
+| `RELAY_UNAVAILABLE` | Timeout or Google error, after 3 attempts when sending |
 | `EMAIL_QUEUE_FULL` | Too many emails waiting, one was dropped |
 
 ### Changing the database
@@ -206,7 +212,7 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 
 ## Known Limitations (Demo Tradeoffs)
 
-- **Email delivery:** OTP emails are sent in the background through the Gmail API over HTTPS, because Render's free tier blocks SMTP. A personal Gmail account can send about 500 emails a day. If an email fails, registration still succeeds and the user asks for a new code with `/api/auth/resend-otp`.
+- **Email delivery:** OTP emails are sent in the background through a Google Apps Script relay over HTTPS, because Render's free tier blocks SMTP. A free Gmail account can send about 100 emails a day this way. If an email fails, registration still succeeds and the user asks for a new code with `/api/auth/resend-otp`.
 - **Rate limiting is per IP and in memory:** `/api/auth/*` is limited with Bucket4j. Limits reset on restart, and the app does not yet read the client's address from Render's proxy, so users there may share one limit.
 - **Cold starts:** The Render backend is on a free tier and spins down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
 
@@ -215,5 +221,5 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 Run everything with `./mvnw test`. Tests never connect to a real database.
 
 - **Unit tests** (JUnit 5 + Mockito) cover the auth, session, swipe, suggestion and recommendation logic, including duplicate swipes, invalid questionnaire answers, scoring edge cases, and auto-completion at 20 swipes.
-- **Email tests** mock Google, and the `test` profile uses a fake sender, so no email is ever sent.
+- **Email tests** mock the relay, and the `test` profile uses a fake sender, so no email is ever sent.
 - **`PostgresMigrationTest`** runs the real Flyway migrations on a throwaway Postgres 17 container. It is skipped when Docker is not running.
