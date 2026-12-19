@@ -31,6 +31,7 @@ public class AuthService {
     // Not java.util.Random: its next numbers can be predicted from earlier ones.
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final String ALREADY_VERIFIED = "Email is already verified. Please log in.";
     private static final String TOO_MANY_WRONG_CODES =
             "Too many wrong codes. Please request a new one.";
 
@@ -87,7 +88,7 @@ public class AuthService {
 
         // Never return tokens here: knowing an email address would be enough to log in
         if (user.getIsEmailVerified()) {
-            throw new ConflictException("Email is already verified. Please log in.");
+            throw new ConflictException(ALREADY_VERIFIED);
         }
 
         if (!user.getIsActive() || user.getIsDeleted()) {
@@ -124,7 +125,7 @@ public class AuthService {
                         "User not found with email: " + request.getEmail()));
 
         if (user.getIsEmailVerified()) {
-            return "Email is already verified";
+            throw new ConflictException(ALREADY_VERIFIED);
         }
 
         String otp = generateOtp();

@@ -69,6 +69,29 @@ class RegisterAndVerifyTest extends ApiTest {
     }
 
     @Test
+    void resendForAVerifiedEmail_returns409AndSendsNothing() throws Exception {
+        register();
+        verify(nextCode()).andExpect(status().isOk());
+
+        post("/api/auth/resend-otp", null, Map.of("email", email)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").value("Email is already verified. Please log in."));
+        assertNull(sender.attempts.poll(300, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void resendForAnUnknownEmail_stillReturns404() throws Exception {
+        post("/api/auth/resend-otp", null, Map.of("email", email)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void responsesHaveNoDevOtpField() throws Exception {
+        register();
+        JsonNode data = data(verify(nextCode()).andExpect(status().isOk()));
+        assertFalse(data.has("devOtp"));
+    }
+
+    @Test
     void fiveWrongCodes_invalidateTheCodeUntilResend() throws Exception {
         register();
         String code = nextCode();
