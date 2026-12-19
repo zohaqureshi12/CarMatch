@@ -3,6 +3,7 @@ package com.carmatch.api;
 import com.carmatch.enums.Role;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.Map;
 
@@ -30,6 +31,14 @@ class ApiErrorsTest extends ApiTest {
     @Test
     void missingFile_returns400() throws Exception {
         mvc.perform(multipart("/api/admin/cars/upload-image")
+                        .header("Authorization", "Bearer " + token(Role.ADMIN)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value("error"));
+    }
+
+    @Test
+    void uploadThatIsNotAnImage_returns400() throws Exception {
+        mvc.perform(multipart("/api/admin/cars/upload-image")
+                        .file(new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes()))
                         .header("Authorization", "Bearer " + token(Role.ADMIN)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value("error"));
     }

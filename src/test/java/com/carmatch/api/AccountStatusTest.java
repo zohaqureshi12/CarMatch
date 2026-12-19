@@ -34,6 +34,19 @@ class AccountStatusTest extends ApiTest {
     }
 
     @Test
+    void deactivatingAnAdmin_returns403AndChangesNothing() throws Exception {
+        User other = newUser(Role.ADMIN);
+        String admin = login(newUser(Role.ADMIN)).path("token").asText();
+
+        call(HttpMethod.PATCH, "/api/admin/users/" + other.getId() + "/deactivate", admin, null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").value("Cannot deactivate an admin account"));
+
+        tryLogin(other.getEmail(), PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
     void deletedUser_isRejected() throws Exception {
         User user = newUser(Role.USER);
         JsonNode tokens = login(user);
