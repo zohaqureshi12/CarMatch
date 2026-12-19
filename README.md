@@ -27,6 +27,7 @@ Live deployment:
 | API docs | springdoc-openapi (Swagger UI) |
 | Testing | JUnit 5 + Mockito, H2, Testcontainers (real Postgres) |
 | Backend hosting | Render (Docker multi-stage build) |
+| Local dev | Docker Compose (app + PostgreSQL + Redis-compatible Valkey) |
 | Frontend | React (single-file app, built via Antigravity AI agent) |
 | Frontend hosting | Vercel |
 
@@ -118,6 +119,7 @@ erDiagram
 ## Core Features
 
 - **Auth:** Register/login with JWT (the subject is the user id), email OTP verification (10-minute expiry, 5 wrong tries per code), resend OTP, BCrypt password hashing. Tokens are issued by `login` and `verify-otp`, not by `register`.
+- **Rate limiting:** Auth endpoints are protected against brute-force and spam requests (limits under Known Limitations)
 - **Account status:** Checked on every request. Deactivation and password changes revoke all refresh tokens.
 - **Questionnaire:** 6 fixed preference questions (budget, fuel type, car type, seating, usage, transmission)
 - **Swipe sessions:** LIKE/PASS per car, repeated swipes are safe, auto-completes after 20 swipes or after every approved car, or early with `POST /api/sessions/{id}/complete`
@@ -149,8 +151,10 @@ You need Java 21 and Docker.
    ```
    In PowerShell: `$env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw spring-boot:run`
 
-   Or run everything in Docker with `docker compose up -d --build`.
+   Or run everything in Docker with `docker compose up -d --build`. This needs no local Java.
 4. API available at `http://localhost:8080`. Swagger UI at `http://localhost:8080/swagger-ui.html`.
+
+> Note: the Docker database is a separate local one that starts with only the 50 seeded cars. It never touches production (Supabase).
 
 The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if there is no admin yet.
 
