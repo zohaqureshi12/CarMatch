@@ -164,12 +164,14 @@ The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASS
 
 ### Redis cache
 
-Redis keeps copies of two things for 5 minutes. Postgres stays the source of truth.
+Redis keeps copies of car searches, car details and analytics for 5 minutes. Postgres stays the source of truth.
 
 | Cache | Holds | Evicted when an admin updates, deletes, approves or rejects a car |
 |---|---|---|
 | `car-search` | The first 5 pages of car searches with the frontend's page size (9), filtered by fuel, type or transmission | All of it |
 | `car-detail` | One car | That car |
+| `analytics-catalog` | Car counts for the admin analytics, also evicted when a car is created | All of it |
+| `analytics-*` (the other six) | Analytics of user activity, one entry per period | Nothing: they expire after 5 minutes |
 
 - **Not cached:** searches by text, price or seats (too many combinations), and anything about a user: logins, sessions, swipes, recommendations.
 - **Without Redis the app still works.** It logs one warning a minute, answers from the database and tries Redis again after 30 seconds. `/api/health` does not look at Redis.
@@ -178,6 +180,28 @@ Redis keeps copies of two things for 5 minutes. Postgres stays the source of tru
 - **Turning it off:** set `SPRING_CACHE_TYPE=none`.
 
 With the `dev` profile the log shows `No cache entry for key ...` for a miss and `Cache entry for key ... found` for a hit. In production, `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CACHE=TRACE` shows the same.
+
+### Demo data (local only)
+
+The extra profile `demo-data` adds about 30 days of invented users, sessions and swipes, so the admin analytics have something to show.
+
+```bash
+SPRING_PROFILES_ACTIVE=dev,demo-data ./mvnw spring-boot:run
+```
+In PowerShell: `$env:SPRING_PROFILES_ACTIVE="dev,demo-data"; .\mvnw spring-boot:run`
+
+- The users are named `demo<n>@example.invalid`. They have no valid password, so nobody can log in as them.
+- It refuses to start together with `prod`, and only writes to a database on this machine.
+- Starting again adds nothing. To get fresh dates, wipe first.
+
+To wipe it (PowerShell, from the project folder). Real accounts and cars stay:
+
+```powershell
+Get-Content tools\demo-data\wipe.sql | docker exec -i carmatch-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+docker exec carmatch-redis valkey-cli FLUSHDB
+```
+
+The second command empties the local cache, or the old numbers stay for up to 5 minutes.
 
 ### Email setup
 
@@ -221,6 +245,7 @@ All endpoints (except `/api/auth/**` and `/api/health`) require a `Bearer <JWT>`
 | Cars (user) | `/api/cars/*` |
 | Cars (admin) | `/api/admin/cars/*` |
 | Users (admin) | `/api/admin/users/*` |
+| Analytics (admin) | `/api/admin/analytics/*` (totals, growth, engagement, cars, preferences, funnel) |
 | Sessions/questionnaire | `/api/sessions/*` |
 | Swipes | `/api/sessions/{id}/swipe` |
 | Suggestions | `/api/sessions/{id}/suggestion` |
@@ -228,6 +253,35 @@ All endpoints (except `/api/auth/**` and `/api/health`) require a `Bearer <JWT>`
 | History | `/api/history/*` |
 
 Full interactive documentation is available via Swagger UI at `/swagger-ui.html`.
+
+---
+
+## Admin Analytics
+
+Six `GET` endpoints under `/api/admin/analytics`, for admins only. `period` is `7d`, `30d` (default) or `all`; growth has no `all`, and totals has no period.
+
+**The same for every number**
+
+- **Who counts:** only accounts with the role `USER` that are not deleted. Admins and everything they do are left out. Deactivated users count. Test accounts cannot be told apart from real ones, so they count too.
+- **Days** start at midnight in India (`Asia/Kolkata`). Times are stored and returned in UTC. `7d` is today and the 6 days before it.
+- **Period:** a session belongs to the day it started, and its swipes, answers and suggestions go with it.
+- **Rates** are percentages from 0 to 100 with one decimal, and 0 when there is nothing to divide by. The counts are always next to them: 100% of 1 session says little.
+- **Age:** up to 5 minutes, see `generatedAt`. Car counts change at once when an admin changes a car.
+
+| Endpoint | Number | What it counts | What to know |
+|---|---|---|---|
+| `/totals` | `users`, `verifiedUsers` | Registered accounts, and those that confirmed their email | Since the beginning |
+| | `carsByStatus` | Cars per status | Deleted cars are only in `DELETED`, whatever their status was |
+| | `sessions`, `swipes` | Active and completed sessions, all swipes | Sessions never expire, so an abandoned one stays active |
+| `/growth` | `newUsers`, `newSessions` | Registrations and started sessions per day | Days without any are 0. Registrations include unverified accounts |
+| `/engagement` | `completionRate` | Completed sessions / started sessions | Finishing early counts as completed. Sessions still in progress count as not completed |
+| | `likeRate` | Likes / all swipes | |
+| | `avgSwipesPerSession` | Swipes / started sessions | Includes sessions without a swipe. The maximum is 20 |
+| `/cars` | `mostLiked`, `mostPassed` | The 10 cars with the most likes or passes | Users only swipe on cars recommended to them, so cars shown more often get more of both. Compare `likeRate` |
+| | `mostSuggested` | Sessions in which the car was among the final 3 | Saved when the user opens the results, so unopened results are missing |
+| | `available` | `false` if the car is deleted or not approved | Such cars stay in the list, because the swipes did happen |
+| `/preferences` | `count`, `percent` | Sessions that gave this answer, as a share of sessions that answered the question | A user with 3 sessions counts 3 times. Answers nobody gave are 0 |
+| `/funnel` | `registered` → `verified` → `startedSession` → `completedSession` | Users who **registered** in the period, and how far they have come by now | Each step requires the one before it. When somebody verified is not stored, so this is the state today |
 
 ---
 
@@ -247,4 +301,5 @@ Run everything with `./mvnw test`. Tests never connect to a real database.
 - **API tests** (`com.carmatch.api`) call the real endpoints without a test transaction, so missing transactions in the app show up.
 - **Email tests** mock the relay, and the `test` profile uses a fake sender, so no email is ever sent.
 - **Cache tests** (`com.carmatch.cache`) cover hits, evictions and a Redis that is down. `RedisCacheTest` uses a throwaway Valkey 8 container, also skipped when Docker is not running.
+- **Analytics tests:** `AnalyticsQueryTest` checks every endpoint on a real Postgres against numbers counted by hand, and that an empty database gives zeros. `DemoDataSeederTest` creates and wipes the demo data. Both are skipped when Docker is not running.
 - **`PostgresMigrationTest`** and **`DuplicateSessionMigrationTest`** run the real Flyway migrations on a throwaway Postgres 17 container, including simultaneous requests. They are skipped when Docker is not running.
