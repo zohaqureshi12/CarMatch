@@ -9,6 +9,7 @@ public class UserProfileResponse {
     private String email;
     private String role;
     private Boolean isActive;
+    private Boolean isEmailVerified;
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -25,6 +26,9 @@ public class UserProfileResponse {
 
     public Boolean getIsActive() { return isActive; }
     public void setIsActive(Boolean isActive) { this.isActive = isActive; }
+
+    public Boolean getIsEmailVerified() { return isEmailVerified; }
+    public void setIsEmailVerified(Boolean isEmailVerified) { this.isEmailVerified = isEmailVerified; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

@@ -32,6 +32,7 @@ public class AdminService {
         response.setEmail(user.getEmail());
         response.setRole(user.getRole().name());
         response.setIsActive(user.getIsActive());
+        response.setIsEmailVerified(Boolean.TRUE.equals(user.getIsEmailVerified())); // the column allows null
         response.setCreatedAt(user.getCreatedAt());
         return response;
     }
