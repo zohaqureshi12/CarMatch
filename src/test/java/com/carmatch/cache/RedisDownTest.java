@@ -1,5 +1,7 @@
 package com.carmatch.cache;
 
+import com.carmatch.enums.AnalyticsPeriod;
+import com.carmatch.service.AnalyticsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,7 @@ class RedisDownTest extends CacheTestBase {
 
     @Autowired private CacheManager caches;
     @Autowired private MockMvc mvc;
+    @Autowired private AnalyticsService analytics;
 
     @Test
     void everythingWorksFromTheDatabase(CapturedOutput output) throws Exception {
@@ -36,6 +39,9 @@ class RedisDownTest extends CacheTestBase {
         assertEquals("Punch", service.getCarById(id).getModel());
         service.deleteCar(id);
         assertEquals(0, search().getTotalElements());
+        assertEquals(5, analytics.totals().users());
+        assertEquals(30, analytics.growth(AnalyticsPeriod.LAST_30_DAYS).days().size());
+        assertEquals(4, analytics.funnel(AnalyticsPeriod.ALL).steps().size());
         mvc.perform(get("/api/health")).andExpect(status().isOk());
 
         String log = output.getAll();

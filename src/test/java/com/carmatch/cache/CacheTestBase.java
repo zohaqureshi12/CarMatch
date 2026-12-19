@@ -1,15 +1,18 @@
 package com.carmatch.cache;
 
+import com.carmatch.dto.request.CreateCarRequest;
 import com.carmatch.dto.request.UpdateCarRequest;
 import com.carmatch.dto.response.CarSummaryResponse;
 import com.carmatch.entity.Car;
 import com.carmatch.enums.*;
+import com.carmatch.repository.AnalyticsRepository;
 import com.carmatch.repository.CarRepository;
 import com.carmatch.service.CarService;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.domain.Page;
 import org.springframework.test.context.ActiveProfiles;
@@ -25,6 +28,7 @@ abstract class CacheTestBase {
 
     @Autowired CarService service;
     @SpyBean CarRepository cars;
+    @MockBean AnalyticsRepository analyticsRepository; // its SQL needs Postgres, see AnalyticsQueryTest
     Long id;
 
     @BeforeEach
@@ -32,6 +36,10 @@ abstract class CacheTestBase {
         cars.deleteAll();
         id = cars.save(car(CarStatus.APPROVED)).getId();
         clearInvocations(cars);
+
+        when(analyticsRepository.users()).thenReturn(new AnalyticsRepository.UserCounts(5, 4));
+        when(analyticsRepository.sessions(any())).thenReturn(new AnalyticsRepository.SessionCounts(4, 2, 7, 4));
+        when(analyticsRepository.funnel(any())).thenReturn(new AnalyticsRepository.FunnelCounts(5, 4, 3, 2));
     }
 
     static Car car(CarStatus status) {
@@ -60,6 +68,20 @@ abstract class CacheTestBase {
         request.setCarType(CarType.SUV);
         request.setSeatingCapacity(5);
         request.setUsageType(UsageType.MIXED);
+        return request;
+    }
+
+    static CreateCarRequest newCar() {
+        CreateCarRequest request = new CreateCarRequest();
+        request.setBrand("Tata");
+        request.setModel("Punch");
+        request.setYear(2025);
+        request.setPrice(700000.0);
+        request.setFuelType(FuelType.PETROL);
+        request.setTransmission(TransmissionType.MANUAL);
+        request.setCarType(CarType.SUV);
+        request.setSeatingCapacity(5);
+        request.setUsageType(UsageType.CITY);
         return request;
     }
 

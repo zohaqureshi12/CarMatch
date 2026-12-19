@@ -1,6 +1,5 @@
 package com.carmatch.cache;
 
-import com.carmatch.dto.request.CreateCarRequest;
 import com.carmatch.enums.*;
 import com.carmatch.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,20 +94,6 @@ class CarCacheTest extends CacheTestBase {
         clearInvocations(cars);
         assertEquals(1, search().getTotalElements());
         verifySearches(0);
-    }
-
-    private static CreateCarRequest newCar() {
-        CreateCarRequest request = new CreateCarRequest();
-        request.setBrand("Tata");
-        request.setModel("Punch");
-        request.setYear(2025);
-        request.setPrice(700000.0);
-        request.setFuelType(FuelType.PETROL);
-        request.setTransmission(TransmissionType.MANUAL);
-        request.setCarType(CarType.SUV);
-        request.setSeatingCapacity(5);
-        request.setUsageType(UsageType.CITY);
-        return request;
     }
 
     @Test

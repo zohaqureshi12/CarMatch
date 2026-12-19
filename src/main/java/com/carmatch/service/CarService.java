@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Every change to an existing car evicts it from both caches. That happens after the method
+ * Every change to an existing car evicts it from both car caches, and the car counts. That happens after the method
  * returns, and save() has committed by then. If one of these methods ever becomes
  * transactional, the eviction has to move to after the commit.
  */
@@ -84,7 +84,8 @@ public class CarService {
         return response;
     }
 
-    //  Create Car (Admin only). Nothing to evict: a new car is PENDING, and no cache has those.
+    //  Create Car (Admin only). It is PENDING, so only the car counts change.
+    @CacheEvict(cacheNames = CacheConfig.ANALYTICS_CATALOG, allEntries = true)
     public CarResponse createCar(CreateCarRequest request) {
         Car car = new Car();
         car.setBrand(request.getBrand());
@@ -107,7 +108,7 @@ public class CarService {
     //  Update Car (Admin only)
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
-            @CacheEvict(cacheNames = CacheConfig.CAR_SEARCH, allEntries = true)})
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse updateCar(Long id, UpdateCarRequest request) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -137,7 +138,7 @@ public class CarService {
     //  Soft Delete Car (Admin only)
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
-            @CacheEvict(cacheNames = CacheConfig.CAR_SEARCH, allEntries = true)})
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public void deleteCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -149,7 +150,7 @@ public class CarService {
     //  Approve Car (Admin only)
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
-            @CacheEvict(cacheNames = CacheConfig.CAR_SEARCH, allEntries = true)})
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse approveCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -162,7 +163,7 @@ public class CarService {
     //  Reject Car (Admin only)
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
-            @CacheEvict(cacheNames = CacheConfig.CAR_SEARCH, allEntries = true)})
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse rejectCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(

@@ -1,5 +1,7 @@
 package com.carmatch.cache;
 
+import com.carmatch.enums.AnalyticsPeriod;
+import com.carmatch.service.AnalyticsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** The real thing: Valkey 8 like Render, reached with a username and password. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
@@ -41,6 +44,7 @@ class RedisCacheTest extends CacheTestBase {
     }
 
     @Autowired private StringRedisTemplate redis;
+    @Autowired private AnalyticsService analytics;
 
     @BeforeEach
     void emptyRedis() {
@@ -80,6 +84,24 @@ class RedisCacheTest extends CacheTestBase {
 
         assertEquals(Set.of("carmatch:v1:car-detail::999999", "someone-else"), redis.keys("*"));
         assertEquals("Punch", search().getContent().get(0).getModel());
+    }
+
+    @Test
+    void analytics_comeBackFromRedisUnchanged() {
+        var totals = analytics.totals();
+        var growth = analytics.growth(AnalyticsPeriod.LAST_7_DAYS);
+        clearInvocations(analyticsRepository);
+
+        assertEquals(totals, analytics.totals());
+        assertEquals(growth, analytics.growth(AnalyticsPeriod.LAST_7_DAYS));
+        verifyNoInteractions(analyticsRepository);
+        assertEquals(Set.of("carmatch:v1:analytics-catalog::cars", "carmatch:v1:analytics-totals::activity",
+                "carmatch:v1:analytics-growth::7d"), redis.keys("*"));
+        assertTrue(redis.getExpire("carmatch:v1:analytics-growth::7d") > 290);
+
+        service.approveCar(id);
+        assertFalse(redis.hasKey("carmatch:v1:analytics-catalog::cars"));
+        assertTrue(redis.hasKey("carmatch:v1:analytics-totals::activity"));
     }
 
     @Test
