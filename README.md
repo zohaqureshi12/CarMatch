@@ -1,314 +1,337 @@
 # CarMatch
 
-**AI-Powered Car Recommendation REST API** — a Tinder-style car matching platform for the India market, built with Spring Boot.
+A Tinder-style car recommendation app for the Indian market: answer six questions, swipe through up to 20 cars, get a shortlist of three. This repository is the Spring Boot backend.
 
-Users answer a short questionnaire about their car preferences, swipe LIKE/PASS on car cards, and receive ranked suggestions with human-readable reasoning explaining *why* each car was recommended.
-
-Live deployment:
-- **API:** https://carmatch-6bo2.onrender.com
-- **Frontend:** https://car-match-test.vercel.app
-
-> Note: the backend is hosted on Render's free tier, which spins down after inactivity. The first request after idle time may take 30-50 seconds to respond.
-
----
-
-## Tech Stack
+**[Live app](https://carmatch12.vercel.app)** · **[API health](https://carmatch-6bo2.onrender.com/api/health)** · **[API docs (Swagger UI)](https://carmatch-6bo2.onrender.com/swagger-ui.html)** · **[Frontend repo](https://github.com/zohaqureshi12/CarMatch-Frontend)**
 
 | Layer | Technology |
 |---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 3.2.5 |
-| Database | PostgreSQL 17 (Supabase in production, Docker locally) |
-| Migrations | Flyway |
-| ORM | Spring Data JPA / Hibernate |
-| Auth | Spring Security 6 + JWT (jjwt 0.12.3) |
-| Email | Google Apps Script relay over HTTPS (OTP verification) |
-| Image hosting | Cloudinary |
-| API docs | springdoc-openapi (Swagger UI) |
-| Testing | JUnit 5 + Mockito, H2, Testcontainers (real Postgres) |
-| Backend hosting | Render (Docker multi-stage build) |
-| Local dev | Docker Compose (app + PostgreSQL + Redis-compatible Valkey) |
-| Frontend | React (single-file app, built via Antigravity AI agent) |
-| Frontend hosting | Vercel |
+| Backend | Java 21, Spring Boot 3.2.5, Spring Security 6, Spring Data JPA |
+| Database | PostgreSQL 17, Flyway migrations |
+| Cache | Valkey 8 (Redis-compatible) |
+| Auth | JWT access tokens, rotating refresh tokens, email verification codes |
+| Tests | JUnit 5, Mockito, H2, Testcontainers |
+| Frontend | React 19, Vite ([separate repo](https://github.com/zohaqureshi12/CarMatch-Frontend)) |
+| Hosting | Render, Supabase, Vercel, Cloudinary, all on free tiers |
 
----
+## Screenshots
 
-## Entity-Relationship Diagram
+| Home | Swipe |
+|---|---|
+| ![Home page with a car card and the latest sessions](docs/screenshots/home.png) | ![Swipe page showing a car and how it fits the answers](docs/screenshots/swipe.png) |
+| **Shortlist** | **Admin analytics (demo data)** |
+| ![Shortlist of three cars ranked by match percentage](docs/screenshots/shortlist.png) | ![Analytics page with totals, a growth chart and a funnel](docs/screenshots/admin-analytics.png) |
+
+## Features
+
+**Users**
+
+- Register with an emailed 6-digit code, log in, edit the profile, change the password
+- Answer six questions: budget, fuel, car type, seats, main use, transmission
+- Like or pass on up to 20 recommended cars, or finish early
+- Get a ranked shortlist with a match percentage and a sentence explaining each car
+- Browse and search cars with filters, sorting and paging
+- See past sessions, their answers, swipes and shortlists
+
+**Admins**
+
+- Add, edit, delete, approve and reject cars, and upload car photos
+- List users, deactivate and reactivate them
+- See analytics: totals, growth, engagement, popular cars, preferences and a registration funnel
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser"] --> Frontend["React app<br/>Vercel"]
+    Frontend -->|"REST + JWT over HTTPS"| API["Spring Boot API<br/>Render (Docker)"]
+    API -->|"session pooler"| DB[("PostgreSQL<br/>Supabase")]
+    API -->|"cache-aside"| Cache[("Valkey<br/>Render Key Value")]
+    API -->|"address + code over HTTPS"| Relay["Email relay<br/>Google Apps Script"]
+    Relay --> Inbox["User's inbox"]
+    API -->|"admin photo upload"| Images["Cloudinary"]
+    Browser -->|"car photos"| Images
+    Monitor["UptimeRobot"] -->|"GET /api/health"| API
+```
+
+**A request, step by step:** the React app calls the API with a JWT in the `Authorization` header. The rate limiter checks auth endpoints first. A security filter then verifies the token and loads the user, so a deactivated account is refused at once. The controller passes the request to a service, which reads car pages and analytics from the cache when it can, and everything else from Postgres. Almost every answer, including errors, has the same JSON shape: `status`, `message`, `data`. Dates are sent in UTC.
+
+## Recommendation engine
+
+This is rule-based scoring, not machine learning. Each approved car gets points for each answer it fits, out of 115:
+
+| Criterion | Points | When a car gets them |
+|---|---|---|
+| Budget | 30 | The price is inside the chosen band: under ₹5 lakh, ₹5 to 10 lakh, ₹10 to 20 lakh, ₹20 lakh and above |
+| Fuel type | 25 | Same fuel, or no preference |
+| Car type | 20 | Same type, or no preference |
+| Seats | 15 | At least as many seats as needed |
+| Main use | 10 | Same use: city, highway or mixed |
+| Transmission | 10 | Same transmission, or no preference |
+| Recent model | 5 | Model year is at most 3 years ago |
+| **Total** | **115** | |
+
+- **All or nothing:** a criterion gives all its points or none. The match percentage is `score / 115`, so a car that only misses the budget scores 85 of 115, or 74%.
+- **No preference** (`NO_PREFERENCE`) gives every car the full points for that question. It is offered for fuel, car type and transmission.
+- **The deck** is the 20 cars with the highest scores. Cars with equal scores are ordered by id, so the order never changes between requests.
+- **The shortlist** is built when the session is completed and the user opens the results. The liked cars are scored again with the same rules, and the top 3 are saved with their rank, score and a sentence that explains the match. It needs at least one liked car.
+
+## Key engineering decisions
+
+| Decision | Why |
+|---|---|
+| **Flyway with `ddl-auto=validate`** | The schema only changes through reviewed SQL files. Hibernate refuses to start if the entities do not match it. |
+| **Testcontainers next to H2** | H2 keeps most tests fast and free of Docker. Migrations, native SQL, partial indexes and locking are tested on a real Postgres 17, because H2 cannot prove them. |
+| **JWT with the user id as subject, single-use refresh tokens** | An id stays valid when the email changes. Each refresh replaces the token, so a used one is worthless, and of several simultaneous refreshes only one succeeds. |
+| **Account status checked on every request** | A JWT alone would keep working after a deactivation. It costs one lookup by primary key per request. |
+| **Limits on verification codes** | A code expires after 10 minutes and allows 5 wrong tries. The user row is locked while checking, so parallel guesses are all counted. |
+| **Per-IP rate limits behind a proxy** | Clients can fake the start of `X-Forwarded-For`, so addresses are counted from the right. `CLIENT_IP_TRUSTED_HOPS` says how many proxies to trust. |
+| **Row locks and one active session per user** | Swipes lock their session, so fast double taps cannot pass the limit or save twice. A partial unique index stops two simultaneous starts. |
+| **Cache-aside that may fail** | Car pages and analytics are cached for 5 minutes. If Redis is down, the app uses the database and tries again after 30 seconds. See [docs/caching.md](docs/caching.md). |
+| **An email relay instead of SMTP** | Render's free tier blocks SMTP ports. A small Google Apps Script sends the code and is called over HTTPS. See [docs/email-relay.md](docs/email-relay.md). |
+| **Row level security with no policies** | Supabase can publish tables through its own API. With RLS on and no policies that API sees no rows, while the backend connects as the owner and is not affected. |
+| **Analytics in native SQL, with days in `Asia/Kolkata`** | Postgres does the counting, and a day starts at midnight for the users, not in UTC. See [docs/analytics.md](docs/analytics.md). |
+
+## Data model
 
 ```mermaid
 erDiagram
-    USER ||--o{ SESSION : starts
-    SESSION ||--o{ USER_RESPONSE : contains
-    SESSION ||--o{ SWIPE : contains
-    SESSION ||--o{ SUGGESTION : produces
-    CAR ||--o{ SWIPE : "swiped in"
-    CAR ||--o{ SUGGESTION : "suggested in"
+    USERS ||--o{ SESSIONS : starts
+    USERS ||--o{ REFRESH_TOKENS : has
+    SESSIONS ||--o{ USER_RESPONSES : contains
+    SESSIONS ||--o{ SWIPES : contains
+    SESSIONS ||--o{ SUGGESTIONS : produces
+    CARS ||--o{ SWIPES : "is swiped in"
+    CARS ||--o{ SUGGESTIONS : "is suggested in"
 
-    USER {
-        Long id PK
-        String name
-        String email UK
-        String password
-        Role role
-        Boolean isActive
-        Boolean isEmailVerified
-        String otp
-        LocalDateTime otpExpiry
-        int otpAttempts
+    USERS {
+        bigint id PK
+        varchar name
+        varchar email UK
+        varchar password "BCrypt hash"
+        varchar role "USER or ADMIN"
+        boolean is_active
+        boolean is_email_verified
+        varchar otp
+        timestamp otp_expiry
+        integer otp_attempts
     }
-
-    CAR {
-        Long id PK
-        String brand
-        String model
-        Integer year
-        Double price
-        FuelType fuelType
-        TransmissionType transmission
-        CarType carType
-        Integer seatingCapacity
-        UsageType usageType
-        Double mileage
-        String description
-        String imageUrl
-        CarStatus status
-        Boolean isDeleted
+    REFRESH_TOKENS {
+        bigint id PK
+        bigint user_id FK
+        varchar token UK
+        timestamp expiry_date
     }
-
-    SESSION {
-        Long id PK
-        Long user_id FK
-        SessionStatus status
-        LocalDateTime startedAt
-        LocalDateTime completedAt
+    CARS {
+        bigint id PK
+        varchar brand
+        varchar model
+        integer year
+        double price
+        varchar fuel_type
+        varchar transmission
+        varchar car_type
+        integer seating_capacity
+        varchar usage_type
+        double mileage
+        text description
+        varchar image_url
+        varchar status "PENDING, APPROVED, REJECTED or INACTIVE"
+        bigint approved_by
     }
-
-    USER_RESPONSE {
-        Long id PK
-        Long session_id FK
-        String questionKey
-        String answerValue
+    SESSIONS {
+        bigint id PK
+        bigint user_id FK
+        varchar status "ACTIVE or COMPLETED"
+        timestamp started_at
+        timestamp completed_at
     }
-
-    SWIPE {
-        Long id PK
-        Long session_id FK
-        Long car_id FK
-        SwipeDirection direction
-        LocalDateTime swipedAt
+    USER_RESPONSES {
+        bigint id PK
+        bigint session_id FK
+        varchar question_key
+        varchar answer_value
     }
-
-    SUGGESTION {
-        Long id PK
-        Long session_id FK
-        Long car_id FK
-        Double score
-        Integer rankPosition
-        String reasoning
+    SWIPES {
+        bigint id PK
+        bigint session_id FK
+        bigint car_id FK
+        varchar direction "LIKE or PASS"
+        timestamp swiped_at
+    }
+    SUGGESTIONS {
+        bigint id PK
+        bigint session_id FK
+        bigint car_id FK
+        double score
+        integer rank_position
+        text reasoning
     }
 ```
 
-**Key relationship notes:**
-- `Car` has **no direct link to `User`** — cars are only connected to users indirectly, through `Swipe` and `Suggestion` records tied to a `Session`.
-- `Swipe` has a unique constraint on `(session_id, car_id)` — a user can't swipe the same car twice in one session (enforced by the database). Sending the same swipe again returns the first one.
-- A user can have only one `ACTIVE` session (unique partial index `uk_sessions_one_active_per_user`).
-- All entities extend `BaseEntity`, which provides `id`, `createdAt`, `updatedAt`, and `isDeleted` (soft delete pattern).
+- Every table also has `created_at`, `updated_at` and `is_deleted`.
+- `(session_id, car_id)` is unique in `SWIPES`. Sending the same swipe again returns the first one.
+- A user can have one `ACTIVE` session, enforced by the index `uk_sessions_one_active_per_user`.
 
----
+## API overview
 
-## Core Features
+**Public** needs no login. **User** needs a JWT from any account. **Admin** needs a JWT from an admin account. Request and response details are in the [Swagger UI](https://carmatch-6bo2.onrender.com/swagger-ui.html), path `/swagger-ui.html`.
 
-- **Auth:** Register/login with JWT (the subject is the user id), email OTP verification (10-minute expiry, 5 wrong tries per code), resend OTP, BCrypt password hashing. Tokens are issued by `login` and `verify-otp`, not by `register`.
-- **Rate limiting:** Auth endpoints are protected against brute-force and spam requests (limits under Known Limitations)
-- **Account status:** Checked on every request. Deactivation and password changes revoke all refresh tokens.
-- **Questionnaire:** 6 fixed preference questions (budget, fuel type, car type, seating, usage, transmission)
-- **Swipe sessions:** LIKE/PASS per car, repeated swipes are safe, auto-completes after 20 swipes or after every approved car, or early with `POST /api/sessions/{id}/complete`
-- **Recommendation engine:** Weighted scoring out of 115 points (budget 30, fuel type 25, car type 20, seating 15, usage 10, transmission 10, recency bonus 5)
-- **Suggestions:** Top 3 liked cars re-ranked with generated natural-language reasoning
-- **Browse/search:** Keyword search in brand and model (words in any order), filters (fuel/type/transmission/price/seats), pagination, sorting
-- **History:** Past sessions, full session detail (answers + swipes + suggestions), all suggestions across sessions
-- **Admin panel:** Car CRUD + approve/reject workflow, user management (list/deactivate/activate), admin-cannot-deactivate-admin safety check
-- **Global exception handling:** Consistent `{status, message, data}` response envelope across all endpoints, including validation errors, auth errors (401 not logged in, 403 not allowed), and a generic 500 fallback
-- **Dates:** Sent in UTC with offset, for example `2026-12-19T10:00:00Z`
+| Area | Method | Path | Access |
+|---|---|---|---|
+| **Health** | GET | `/api/health` | Public |
+| **Auth** | POST | `/api/auth/register` | Public |
+| | POST | `/api/auth/verify-otp` | Public |
+| | POST | `/api/auth/resend-otp` | Public |
+| | POST | `/api/auth/login` | Public |
+| | POST | `/api/auth/refresh` | Public |
+| | POST | `/api/auth/logout` | Public |
+| **Profile** | GET, PUT | `/api/users/me` | User |
+| | PATCH | `/api/users/me/change-password` | User |
+| **Cars** | GET | `/api/cars` (search, filter, sort, page) | User |
+| | GET | `/api/cars/{id}` | User |
+| **Sessions** | GET | `/api/sessions/questions` | User |
+| | POST | `/api/sessions/start` | User |
+| | GET | `/api/sessions/{id}` | User |
+| | POST | `/api/sessions/{id}/responses` | User |
+| | POST | `/api/sessions/{id}/complete` | User |
+| **Recommendations** | GET | `/api/sessions/{id}/recommendations` | User |
+| **Swipes** | POST | `/api/sessions/{id}/swipe` | User |
+| | GET | `/api/sessions/{id}/swipes` | User |
+| **Shortlist** | GET | `/api/sessions/{id}/suggestion` | User |
+| **History** | GET | `/api/history/sessions` | User |
+| | GET | `/api/history/sessions/{id}` | User |
+| | GET | `/api/history/suggestions` | User |
+| **Admin: cars** | GET, POST | `/api/admin/cars` | Admin |
+| | GET | `/api/admin/cars/pending` | Admin |
+| | GET, PUT, DELETE | `/api/admin/cars/{id}` | Admin |
+| | PATCH | `/api/admin/cars/{id}/approve` | Admin |
+| | PATCH | `/api/admin/cars/{id}/reject` | Admin |
+| | POST | `/api/admin/cars/upload-image` | Admin |
+| **Admin: users** | GET | `/api/admin/users` | Admin |
+| | GET | `/api/admin/users/{id}` | Admin |
+| | PATCH | `/api/admin/users/{id}/activate` | Admin |
+| | PATCH | `/api/admin/users/{id}/deactivate` | Admin |
+| **Admin: analytics** | GET | `/api/admin/analytics/totals` | Admin |
+| | GET | `/api/admin/analytics/growth` | Admin |
+| | GET | `/api/admin/analytics/engagement` | Admin |
+| | GET | `/api/admin/analytics/cars` | Admin |
+| | GET | `/api/admin/analytics/preferences` | Admin |
+| | GET | `/api/admin/analytics/funnel` | Admin |
 
----
+Users can only open their own sessions, swipes and shortlists.
 
-## Getting Started (Local Development)
+## Running locally
 
 You need Java 21 and Docker.
 
-1. Create your local settings file and fill in the placeholders. `.env` is gitignored; never commit real secrets.
+1. Copy the settings template and fill in the placeholders. `.env` is gitignored; never commit it.
    ```bash
    cp src/main/resources/application.properties.example .env
    ```
-2. Start the databases. Postgres listens on port 5434 so it does not clash with one you already run.
+   The names are listed under [Deployment](#deployment), and the file explains each one. The app stops at startup and names any required one that is missing.
+2. Deploy the email relay once and enter its settings, as described in [docs/email-relay.md](docs/email-relay.md).
+3. Start Postgres and Valkey. Postgres uses port 5434, so it does not clash with one you already run.
    ```bash
    docker compose up -d postgres redis
    ```
-3. Run the app with the `dev` profile. Flyway creates the tables and adds the 50 cars on the first start.
+4. Start the app. On the first start Flyway creates the tables and adds 50 cars.
    ```bash
    SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
    ```
-   In PowerShell: `$env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw spring-boot:run`
+   In PowerShell:
+   ```powershell
+   $env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw spring-boot:run
+   ```
+5. Open `http://localhost:8080/swagger-ui.html`.
 
-   Or run everything in Docker with `docker compose up -d --build`. This needs no local Java.
-4. API available at `http://localhost:8080`. Swagger UI at `http://localhost:8080/swagger-ui.html`.
-
-> Note: the Docker database is a separate local one that starts with only the 50 seeded cars. It never touches production (Supabase).
-
-The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if there is no admin yet.
+To run everything in Docker instead, without a local Java, use `docker compose up -d --build`. If there is no admin yet, one is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 ### Profiles
 
-| Profile | Database | Settings come from |
+| Profile | Use | Settings |
 |---|---|---|
-| `dev` | Postgres from `docker-compose.yaml` | `.env`; a missing value stops the app from starting |
-| `prod` | Supabase | Environment variables only; a missing one stops the app from starting |
-| `test` | In-memory H2 | Dummy values, set automatically by `./mvnw test` |
+| `dev` | Local work | Postgres and Valkey from `docker-compose.yaml`, values from `.env` |
+| `prod` | Render | Environment variables only |
+| `test` | `./mvnw test` | H2 in memory and dummy values, set automatically |
+| `demo-data` | Added to `dev` | Creates about 30 days of invented users, sessions and swipes |
 
-### Allowed websites (CORS)
+### Demo data
 
-`CORS_ALLOWED_ORIGINS` lists the websites whose pages may call the API, comma-separated, for example `https://app.example.com`. Each entry must be an exact origin: no `*`, no path, no `/` at the end. With `dev` it defaults to `http://localhost:5173`. With `prod` it is required.
-
-### Redis cache
-
-Redis keeps copies of car searches, car details and analytics for 5 minutes. Postgres stays the source of truth.
-
-| Cache | Holds | Evicted when an admin updates, deletes, approves or rejects a car |
-|---|---|---|
-| `car-search` | The first 5 pages of car searches with the frontend's page size (9), filtered by fuel, type or transmission | All of it |
-| `car-detail` | One car | That car |
-| `analytics-catalog` | Car counts for the admin analytics, also evicted when a car is created | All of it |
-| `analytics-*` (the other six) | Analytics of user activity, one entry per period | Nothing: they expire after 5 minutes |
-
-- **Not cached:** searches by text, price or seats (too many combinations), and anything about a user: logins, sessions, swipes, recommendations.
-- **Without Redis the app still works.** It logs one warning a minute, answers from the database and tries Redis again after 30 seconds. `/api/health` does not look at Redis.
-- **Page size:** if the frontend's page size changes, change `CarSearchCache.PAGE_SIZE` too, or searches are no longer cached.
-- **Changing a cached class:** raise the version in `CacheConfig.PREFIX`, so entries in the old format are not read.
-- **Turning it off:** set `SPRING_CACHE_TYPE=none`.
-
-With the `dev` profile the log shows `No cache entry for key ...` for a miss and `Cache entry for key ... found` for a hit. In production, `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CACHE=TRACE` shows the same.
-
-### Demo data (local only)
-
-The extra profile `demo-data` adds about 30 days of invented users, sessions and swipes, so the admin analytics have something to show.
+Start with both profiles to give the admin analytics something to show:
 
 ```bash
 SPRING_PROFILES_ACTIVE=dev,demo-data ./mvnw spring-boot:run
 ```
-In PowerShell: `$env:SPRING_PROFILES_ACTIVE="dev,demo-data"; .\mvnw spring-boot:run`
 
-- The users are named `demo<n>@example.invalid`. They have no valid password, so nobody can log in as them.
-- It refuses to start together with `prod`, and only writes to a database on this machine.
-- Starting again adds nothing. To get fresh dates, wipe first.
+The invented users cannot log in. The profile refuses to run together with `prod` or against a database on another machine. Starting it again adds nothing.
 
-To wipe it (PowerShell, from the project folder). Real accounts and cars stay:
+To remove the demo data and empty the local cache, in PowerShell. Real accounts and cars stay:
 
 ```powershell
 Get-Content tools\demo-data\wipe.sql | docker exec -i carmatch-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
 docker exec carmatch-redis valkey-cli FLUSHDB
 ```
 
-The second command empties the local cache, or the old numbers stay for up to 5 minutes.
-
-### Email setup
-
-OTP emails are sent by a small Google Apps Script (`tools/email-relay/Code.gs`) that runs in a dedicated Gmail account. The app calls it over HTTPS with only the address and the 6-digit code. The wording of the email is in the script.
-
-1. In `script.google.com`, signed in to that Gmail account, create a project and paste in `Code.gs`.
-2. In **Project Settings > Script Properties**, add `RELAY_SECRET` with a random value of 32 characters or more.
-3. Run `checkSetup` once and allow it to send email.
-4. **Deploy > New deployment > Web app**, execute as **Me**, access **Anyone**. Copy the URL that ends in `/exec`.
-5. Set `EMAIL_RELAY_URL` to that URL and `EMAIL_RELAY_SECRET` to the same secret.
-
-To change the script later without changing the URL: **Deploy > Manage deployments > Edit > Version: New version**. To change the secret, update the script property and `EMAIL_RELAY_SECRET` together.
-
-At startup the log shows `RELAY_OK` with the number of emails left today, or the reason it failed:
-
-| Search the log for | Meaning |
-|---|---|
-| `RELAY_AUTH_FAILED` | `EMAIL_RELAY_SECRET` and `RELAY_SECRET` are different |
-| `RELAY_QUOTA_EXCEEDED` | No emails left today |
-| `RELAY_QUOTA_LOW` | Fewer than 20 emails left at startup |
-| `RELAY_NOT_CONFIGURED` | `RELAY_SECRET` is missing or too short |
-| `RELAY_REJECTED` | The script refused the address or the code |
-| `RELAY_BAD_DEPLOYMENT` | Wrong URL, access is not "Anyone", or an old script version |
-| `RELAY_UNAVAILABLE` | Timeout or Google error, after 3 attempts when sending |
-| `EMAIL_QUEUE_FULL` | Too many emails waiting, one was dropped |
-
 ### Changing the database
 
 Add a new file in `src/main/resources/db/migration` named `V<next number>__what_it_does.sql`. Never edit one that has already run.
 
----
-
-## API Overview
-
-All endpoints (except `/api/auth/**` and `/api/health`) require a `Bearer <JWT>` header.
-
-| Area | Base path |
-|---|---|
-| Auth | `/api/auth/*` (register, login, verify-otp, resend-otp, refresh, logout) |
-| User profile | `/api/users/me` |
-| Cars (user) | `/api/cars/*` |
-| Cars (admin) | `/api/admin/cars/*` (any status, without deleted cars) |
-| Users (admin) | `/api/admin/users/*` |
-| Analytics (admin) | `/api/admin/analytics/*` (totals, growth, engagement, cars, preferences, funnel) |
-| Sessions/questionnaire | `/api/sessions/*` |
-| Swipes | `/api/sessions/{id}/swipe` |
-| Suggestions | `/api/sessions/{id}/suggestion` |
-| Recommendations | `/api/sessions/{id}/recommendations` |
-| History | `/api/history/*` |
-
-Full interactive documentation is available via Swagger UI at `/swagger-ui.html`.
-
----
-
-## Admin Analytics
-
-Six `GET` endpoints under `/api/admin/analytics`, for admins only. `period` is `7d`, `30d` (default) or `all`; growth has no `all`, and totals has no period.
-
-**The same for every number**
-
-- **Who counts:** only accounts with the role `USER` that are not deleted. Admins and everything they do are left out. Deactivated users count. Test accounts cannot be told apart from real ones, so they count too.
-- **Days** start at midnight in India (`Asia/Kolkata`). Times are stored and returned in UTC. `7d` is today and the 6 days before it.
-- **Period:** a session belongs to the day it started, and its swipes, answers and suggestions go with it.
-- **Rates** are percentages from 0 to 100 with one decimal, and 0 when there is nothing to divide by. The counts are always next to them: 100% of 1 session says little.
-- **Age:** up to 5 minutes, see `generatedAt`. Car counts change at once when an admin changes a car.
-
-| Endpoint | Number | What it counts | What to know |
-|---|---|---|---|
-| `/totals` | `users`, `verifiedUsers` | Registered accounts, and those that confirmed their email | Since the beginning |
-| | `carsByStatus` | Cars per status | Deleted cars are only in `DELETED`, whatever their status was |
-| | `sessions`, `swipes` | Active and completed sessions, all swipes | Sessions never expire, so an abandoned one stays active |
-| `/growth` | `newUsers`, `newSessions` | Registrations and started sessions per day | Days without any are 0. Registrations include unverified accounts |
-| `/engagement` | `completionRate` | Completed sessions / started sessions | Finishing early counts as completed. Sessions still in progress count as not completed |
-| | `likeRate` | Likes / all swipes | |
-| | `avgSwipesPerSession` | Swipes / started sessions | Includes sessions without a swipe. The maximum is 20 |
-| `/cars` | `mostLiked`, `mostPassed` | The 10 cars with the most likes or passes | Users only swipe on cars recommended to them, so cars shown more often get more of both. Compare `likeRate` |
-| | `mostSuggested` | Sessions in which the car was among the final 3 | Saved when the user opens the results, so unopened results are missing |
-| | `available` | `false` if the car is deleted or not approved | Such cars stay in the list, because the swipes did happen |
-| `/preferences` | `count`, `percent` | Sessions that gave this answer, as a share of sessions that answered the question | A user with 3 sessions counts 3 times. Answers nobody gave are 0 |
-| `/funnel` | `registered` → `verified` → `startedSession` → `completedSession` | Users who **registered** in the period, and how far they have come by now | Each step requires the one before it. When somebody verified is not stored, so this is the state today |
-
----
-
-## Known Limitations (Demo Tradeoffs)
-
-- **Email delivery:** OTP emails are sent in the background through a Google Apps Script relay over HTTPS, because Render's free tier blocks SMTP. A free Gmail account can send about 100 emails a day this way. If an email fails, registration still succeeds and the user asks for a new code with `/api/auth/resend-otp`.
-- **Rate limiting is per IP and in memory:** `/api/auth/*` is limited with Bucket4j. Limits reset on restart. Behind a proxy all users share one limit until `CLIENT_IP_TRUSTED_HOPS` is set to the number of trusted `X-Forwarded-For` entries, counted from the right. A value that is too high lets clients fake their address, so check the real headers first.
-- **Cached cars can be out of date for up to 5 minutes** in three cases: Redis could not be reached when an admin changed a car, a search that started just before the change stored its result just after it, or the car was changed directly in the database (SQL or a migration). Normal admin changes show at once.
-- **Account enumeration:** `register`, `resend-otp` and `verify-otp` reveal whether an email is registered (404 or 409). This is a deliberate trade-off for clear messages in the demo. Per-IP rate limits (10 per hour, 3 per 10 minutes and 10 per 10 minutes) slow down mass checking but do not prevent it. `login` does not reveal it.
-- **Changed email addresses are not verified:** A new address only has to be unused.
-- **Cold starts:** The Render backend is on a free tier and spins down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
-
 ## Testing
 
-Run everything with `./mvnw test`. Tests never connect to a real database.
+```bash
+./mvnw test
+```
 
-- **Unit tests** (JUnit 5 + Mockito) cover the auth, session, swipe, suggestion and recommendation logic, including duplicate swipes, invalid questionnaire answers, scoring edge cases, and auto-completion at 20 swipes.
-- **API tests** (`com.carmatch.api`) call the real endpoints without a test transaction, so missing transactions in the app show up.
-- **Email tests** mock the relay, and the `test` profile uses a fake sender, so no email is ever sent.
-- **Cache tests** (`com.carmatch.cache`) cover hits, evictions and a Redis that is down. `RedisCacheTest` uses a throwaway Valkey 8 container, also skipped when Docker is not running.
-- **Analytics tests:** `AnalyticsQueryTest` checks every endpoint on a real Postgres against numbers counted by hand, and that an empty database gives zeros. `DemoDataSeederTest` creates and wipes the demo data. Both are skipped when Docker is not running.
-- **`PostgresMigrationTest`** and **`DuplicateSessionMigrationTest`** run the real Flyway migrations on a throwaway Postgres 17 container, including simultaneous requests. They are skipped when Docker is not running.
+**325 tests**, all passing. Without Docker, 294 run and the 31 that need containers are skipped. No test connects to a real database or sends an email.
+
+| Kind | What it covers |
+|---|---|
+| Unit tests | Scoring, budget bands, shortlist text, swipes, sessions, auth, rate limits |
+| API tests on H2 | Real endpoints without a surrounding test transaction: login, token rotation, access rules, errors, CORS |
+| Testcontainers, Postgres 17 | The real migrations, simultaneous requests, car search, every analytics query, demo data |
+| Testcontainers, Valkey 8 | Cached values, expiry and evictions on a real server |
+
+## Deployment
+
+| Part | Where |
+|---|---|
+| API | Render web service, built from the [`Dockerfile`](Dockerfile) |
+| Database | Supabase Postgres through the session pooler |
+| Cache | Render Key Value |
+| Frontend | Vercel |
+| Monitoring | UptimeRobot calls `/api/health`, which answers 503 when the database cannot be reached |
+
+**Environment variables** (names only; they are explained in [`application.properties.example`](src/main/resources/application.properties.example)):
+
+| Purpose | Names |
+|---|---|
+| Profile | `SPRING_PROFILES_ACTIVE` |
+| Database | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` |
+| Cache | `REDIS_URL` |
+| Tokens | `JWT_SECRET` |
+| First admin | `ADMIN_EMAIL`, `ADMIN_PASSWORD` |
+| Email relay | `EMAIL_RELAY_URL`, `EMAIL_RELAY_SECRET` |
+| Images | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
+| Browser access | `CORS_ALLOWED_ORIGINS`: exact origins, separated by commas, no `*` |
+| Rate limiting (optional) | `CLIENT_IP_TRUSTED_HOPS` |
+
+**Release order:** backend first, then frontend, so the new frontend never calls an endpoint that does not exist yet. Until the frontend follows, the old one talks to the new backend, so API changes have to keep it working. Flyway runs new migrations when the backend starts.
+
+## Known limitations and trade-offs
+
+- **Cold starts:** the API is on Render's free tier, which stops idle services. The first request after that is slow. The UptimeRobot ping is there to keep it awake.
+- **Email quota:** a free Gmail account can send about 100 emails a day through the relay. If an email fails, the registration still succeeds and the user can ask for a new code.
+- **Account enumeration:** `register`, `resend-otp` and `verify-otp` reveal whether an email is registered. This is a deliberate trade-off for clear messages in the demo. Rate limits per IP (10 an hour, 3 per 10 minutes and 10 per 10 minutes) slow down mass checking but do not prevent it. `login` does not reveal it.
+- **Public API docs:** Swagger UI is public on purpose. Every protected endpoint still requires a JWT.
+- **Access tokens last 24 hours:** logging out or changing the password revokes refresh tokens, but an access token already issued works until it expires. Deactivating an account blocks it at once.
+- **Rate limits are in memory:** they cover `/api/auth/*` except `logout`, and reset on restart. If `CLIENT_IP_TRUSTED_HOPS` is too low, all users share one limit. If it is too high, clients can fake their address.
+- **Cached data:** analytics can be 5 minutes old. Admin changes to cars show at once, with three rare exceptions listed in [docs/caching.md](docs/caching.md).
+- **Search is simple:** each word must appear in the brand or model, in any order, and only the first 5 words count. There is no typo tolerance or ranking, joined words like "tatanexon" find nothing, and very short words match loosely.
+- **Changed email addresses are not verified:** a new address only has to be unused.
+
+## Credits
+
+Car photos come from Wikimedia Commons. Authors and licences are listed in [CREDITS.md](CREDITS.md).
+
+Author: Zoha Qureshi
