@@ -9,6 +9,10 @@ DB_URL=jdbc:postgresql://localhost:5434/carmatch
 DB_USERNAME=carmatch
 DB_PASSWORD=CHANGE_ME
 
+# Redis cache. The app works without Redis, but the variable must be set.
+# Production: the internal URL of the Render Key Value instance, copied exactly.
+REDIS_URL=redis://localhost:6379
+
 # Base64 of 64 random bytes, different for local and production: openssl rand -base64 64 | tr -d '\n'
 JWT_SECRET=CHANGE_ME
 

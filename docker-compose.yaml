@@ -22,13 +22,13 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:8-alpine # what Render Key Value runs, compatible with Redis
     container_name: carmatch-redis
     ports:
       - "127.0.0.1:6379:6379"
-    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["valkey-server", "--maxmemory", "25mb", "--maxmemory-policy", "allkeys-lru"] # same as Render
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -42,11 +42,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started # only a cache: the app does not need it to be healthy
     env_file: .env
     environment:
       SPRING_PROFILES_ACTIVE: dev
-      # Inside Docker the database is reached by service name, not localhost
+      # Inside Docker the databases are reached by service name, not localhost
       DB_URL: jdbc:postgresql://postgres:5432/carmatch
+      REDIS_URL: redis://redis:6379
 
 volumes:
   postgres_data:
