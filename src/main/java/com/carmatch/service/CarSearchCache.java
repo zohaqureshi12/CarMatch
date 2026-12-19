@@ -8,6 +8,7 @@ import com.carmatch.enums.TransmissionType;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -31,10 +32,10 @@ public class CarSearchCache {
      * Null for searches that are not worth caching. Free text, prices and seats have so many
      * combinations that they would fill Redis and hardly ever be asked for twice.
      */
-    static String key(String keyword, FuelType fuelType, CarType carType, TransmissionType transmission,
+    static String key(List<String> words, FuelType fuelType, CarType carType, TransmissionType transmission,
                       Double minPrice, Double maxPrice, Integer seats,
                       int page, int size, String sortBy, boolean descending) {
-        boolean noFreeFilters = (keyword == null || keyword.isEmpty())
+        boolean noFreeFilters = words.isEmpty()
                 && minPrice == null && maxPrice == null && seats == null;
         if (!noFreeFilters || size != PAGE_SIZE || page < 0 || page >= PAGES) {
             return null;

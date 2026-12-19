@@ -43,6 +43,14 @@ class CarCacheTest extends CacheTestBase {
         assertEquals("Nexon", second.getContent().get(0).getModel());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", " - "})
+    void keywordWithoutWords_usesTheCachedSearch(String keyword) {
+        search();
+        assertEquals(1, search(keyword, null, null, 0, 9, "asc").getTotalElements());
+        verifySearches(1);
+    }
+
     @Test
     void secondDetail_skipsTheRepository() {
         service.getCarById(id);

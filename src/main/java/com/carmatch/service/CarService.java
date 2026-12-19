@@ -251,7 +251,7 @@ public class CarService {
         Pageable pageable = Pages.of(page, size, sort.and(Sort.by("id")));
 
         List<String> words = CarSearch.words(keyword);
-        String key = CarSearchCache.key(keyword, fuelType, carType, transmission,
+        String key = CarSearchCache.key(words, fuelType, carType, transmission,
                 minPrice, maxPrice, seats, page, size, sortBy, descending);
         CarSearchPage result = searchCache.get(key, () -> {
             Page<CarSummaryResponse> found = carRepository.findAll(CarSearch.matching(
