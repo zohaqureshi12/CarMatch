@@ -9,12 +9,15 @@ import com.carmatch.repository.AnalyticsRepository;
 import com.carmatch.repository.CarRepository;
 import com.carmatch.service.CarService;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -95,7 +98,7 @@ abstract class CacheTestBase {
     }
 
     void verifySearches(int times) {
-        verify(cars, times(times)).searchCars(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(cars, times(times)).findAll(ArgumentMatchers.<Specification<Car>>any(), any(Pageable.class));
     }
 
     void verifyLookups(int times) {

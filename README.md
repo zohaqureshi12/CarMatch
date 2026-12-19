@@ -125,7 +125,7 @@ erDiagram
 - **Swipe sessions:** LIKE/PASS per car, repeated swipes are safe, auto-completes after 20 swipes or after every approved car, or early with `POST /api/sessions/{id}/complete`
 - **Recommendation engine:** Weighted scoring out of 115 points (budget 30, fuel type 25, car type 20, seating 15, usage 10, transmission 10, recency bonus 5)
 - **Suggestions:** Top 3 liked cars re-ranked with generated natural-language reasoning
-- **Browse/search:** Keyword search, filters (fuel/type/transmission/price/seats), pagination, sorting
+- **Browse/search:** Keyword search in brand and model (words in any order), filters (fuel/type/transmission/price/seats), pagination, sorting
 - **History:** Past sessions, full session detail (answers + swipes + suggestions), all suggestions across sessions
 - **Admin panel:** Car CRUD + approve/reject workflow, user management (list/deactivate/activate), admin-cannot-deactivate-admin safety check
 - **Global exception handling:** Consistent `{status, message, data}` response envelope across all endpoints, including validation errors, auth errors (401 not logged in, 403 not allowed), and a generic 500 fallback

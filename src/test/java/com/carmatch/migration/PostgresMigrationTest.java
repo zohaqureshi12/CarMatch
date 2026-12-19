@@ -130,6 +130,19 @@ class PostgresMigrationTest {
     }
 
     @Test
+    void searchFindsEveryWordInAnyOrderAndTakesWildcardsLiterally() {
+        for (String keyword : List.of("tata nexon", "Nexon  TATA ")) {
+            assertEquals(List.of("Nexon"), search(keyword, null, null, null, null, null, null)
+                    .stream().map(CarSummaryResponse::getModel).toList(), keyword);
+        }
+        assertEquals("Scorpio-N", search("scorpio n", null, null, null, null, null, null).get(0).getModel());
+        assertEquals("S-Presso", search("s presso", null, null, null, null, null, null).get(0).getModel());
+        for (String keyword : List.of("%", "_", "\\", "!")) {
+            assertEquals(List.of(), search(keyword, null, null, null, null, null, null), keyword);
+        }
+    }
+
+    @Test
     void searchByEachFilter() {
         assertFiltered(search(null, FuelType.DIESEL, null, null, null, null, null), c -> c.getFuelType() == FuelType.DIESEL);
         assertFiltered(search(null, null, CarType.SEDAN, null, null, null, null), c -> c.getCarType() == CarType.SEDAN);
