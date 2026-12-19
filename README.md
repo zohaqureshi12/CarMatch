@@ -162,6 +162,10 @@ The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASS
 | `prod` | Supabase | Environment variables only; a missing one stops the app from starting |
 | `test` | In-memory H2 | Dummy values, set automatically by `./mvnw test` |
 
+### Allowed websites (CORS)
+
+`CORS_ALLOWED_ORIGINS` lists the websites whose pages may call the API, comma-separated, for example `https://app.example.com`. Each entry must be an exact origin: no `*`, no path, no `/` at the end. With `dev` it defaults to `http://localhost:5173`. With `prod` it is required.
+
 ### Redis cache
 
 Redis keeps copies of car searches, car details and analytics for 5 minutes. Postgres stays the source of truth.
@@ -243,7 +247,7 @@ All endpoints (except `/api/auth/**` and `/api/health`) require a `Bearer <JWT>`
 | Auth | `/api/auth/*` (register, login, verify-otp, resend-otp, refresh, logout) |
 | User profile | `/api/users/me` |
 | Cars (user) | `/api/cars/*` |
-| Cars (admin) | `/api/admin/cars/*` |
+| Cars (admin) | `/api/admin/cars/*` (any status, without deleted cars) |
 | Users (admin) | `/api/admin/users/*` |
 | Analytics (admin) | `/api/admin/analytics/*` (totals, growth, engagement, cars, preferences, funnel) |
 | Sessions/questionnaire | `/api/sessions/*` |

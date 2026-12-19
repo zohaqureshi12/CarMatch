@@ -5,6 +5,7 @@ import com.carmatch.security.JsonErrors;
 import com.carmatch.security.JwtFilter;
 import com.carmatch.security.RateLimitingFilter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.*;
@@ -19,10 +20,16 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import java.util.Arrays;
+import java.util.List;
+
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
+
+    @Value("${app.cors.allowed-origins}")
+    private String allowedOrigins;
 
     @Autowired
     private JwtFilter jwtFilter;
@@ -56,11 +63,7 @@ public class SecurityConfig {
         org.springframework.web.cors.CorsConfiguration configuration =
                 new org.springframework.web.cors.CorsConfiguration();
 
-        configuration.setAllowedOrigins(java.util.List.of(
-                "http://localhost:3000",
-                "http://localhost:5173",
-                "https://car-match-test.vercel.app"
-        ));
+        configuration.setAllowedOrigins(parseOrigins(allowedOrigins));
         configuration.setAllowedMethods(java.util.List.of(
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(java.util.List.of(
@@ -75,6 +78,21 @@ public class SecurityConfig {
                 new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
+    }
+
+    /** Browsers send an origin as scheme and host only, so anything else would never match. */
+    static List<String> parseOrigins(String value) {
+        List<String> origins = Arrays.stream(value.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+        for (String origin : origins) {
+            if (!origin.matches("https?://[A-Za-z0-9.-]+(:[0-9]+)?")) {
+                throw new IllegalStateException("CORS_ALLOWED_ORIGINS: '" + origin
+                        + "' is not an exact origin like https://example.com (no *, path or / at the end)");
+            }
+        }
+        return origins;
     }
 
     @Bean
