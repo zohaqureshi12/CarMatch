@@ -21,7 +21,7 @@ ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=CHANGE_ME
 
 # OTP emails: the /exec URL of the deployed tools/email-relay/Code.gs, and the same secret as
-# its script property RELAY_SECRET (32 characters or more). Setup steps are in README.md.
+# its script property RELAY_SECRET (32 characters or more). Setup: docs/email-relay.md.
 EMAIL_RELAY_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
 EMAIL_RELAY_SECRET=CHANGE_ME
 
@@ -35,7 +35,7 @@ CLOUDINARY_API_SECRET=YOUR_API_SECRET
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 
 # Optional: how many proxies in front of the app to trust for the client's IP address.
-# Leave at 0 until it has been checked on the real host (see README, Known Limitations).
+# Leave at 0 until it has been checked on the real host (see README, Known limitations).
 CLIENT_IP_TRUSTED_HOPS=0
 
 # PORT is set by Render itself. Do not set it.

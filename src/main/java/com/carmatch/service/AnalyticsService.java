@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Admin analytics. README.md defines what each number counts. Not transactional on purpose:
+ * Admin analytics. docs/analytics.md defines what each number counts. Not transactional on purpose:
  * a slow Redis must not hold on to one of the few database connections.
  */
 @Service
