@@ -162,6 +162,23 @@ The first admin account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASS
 | `prod` | Supabase | Environment variables only; a missing one stops the app from starting |
 | `test` | In-memory H2 | Dummy values, set automatically by `./mvnw test` |
 
+### Redis cache
+
+Redis keeps copies of two things for 5 minutes. Postgres stays the source of truth.
+
+| Cache | Holds | Evicted when an admin updates, deletes, approves or rejects a car |
+|---|---|---|
+| `car-search` | The first 5 pages of car searches with the frontend's page size (9), filtered by fuel, type or transmission | All of it |
+| `car-detail` | One car | That car |
+
+- **Not cached:** searches by text, price or seats (too many combinations), and anything about a user: logins, sessions, swipes, recommendations.
+- **Without Redis the app still works.** It logs one warning a minute, answers from the database and tries Redis again after 30 seconds. `/api/health` does not look at Redis.
+- **Page size:** if the frontend's page size changes, change `CarSearchCache.PAGE_SIZE` too, or searches are no longer cached.
+- **Changing a cached class:** raise the version in `CacheConfig.PREFIX`, so entries in the old format are not read.
+- **Turning it off:** set `SPRING_CACHE_TYPE=none`.
+
+With the `dev` profile the log shows `No cache entry for key ...` for a miss and `Cache entry for key ... found` for a hit. In production, `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CACHE=TRACE` shows the same.
+
 ### Email setup
 
 OTP emails are sent by a small Google Apps Script (`tools/email-relay/Code.gs`) that runs in a dedicated Gmail account. The app calls it over HTTPS with only the address and the 6-digit code. The wording of the email is in the script.
@@ -218,6 +235,7 @@ Full interactive documentation is available via Swagger UI at `/swagger-ui.html`
 
 - **Email delivery:** OTP emails are sent in the background through a Google Apps Script relay over HTTPS, because Render's free tier blocks SMTP. A free Gmail account can send about 100 emails a day this way. If an email fails, registration still succeeds and the user asks for a new code with `/api/auth/resend-otp`.
 - **Rate limiting is per IP and in memory:** `/api/auth/*` is limited with Bucket4j. Limits reset on restart. Behind a proxy all users share one limit until `CLIENT_IP_TRUSTED_HOPS` is set to the number of trusted `X-Forwarded-For` entries, counted from the right. A value that is too high lets clients fake their address, so check the real headers first.
+- **Cached cars can be out of date for up to 5 minutes** in three cases: Redis could not be reached when an admin changed a car, a search that started just before the change stored its result just after it, or the car was changed directly in the database (SQL or a migration). Normal admin changes show at once.
 - **Changed email addresses are not verified:** A new address only has to be unused.
 - **Cold starts:** The Render backend is on a free tier and spins down after inactivity, causing a delay on the first request after idle time. A keep-alive ping (UptimeRobot) mitigates this for demo purposes.
 
@@ -228,4 +246,5 @@ Run everything with `./mvnw test`. Tests never connect to a real database.
 - **Unit tests** (JUnit 5 + Mockito) cover the auth, session, swipe, suggestion and recommendation logic, including duplicate swipes, invalid questionnaire answers, scoring edge cases, and auto-completion at 20 swipes.
 - **API tests** (`com.carmatch.api`) call the real endpoints without a test transaction, so missing transactions in the app show up.
 - **Email tests** mock the relay, and the `test` profile uses a fake sender, so no email is ever sent.
+- **Cache tests** (`com.carmatch.cache`) cover hits, evictions and a Redis that is down. `RedisCacheTest` uses a throwaway Valkey 8 container, also skipped when Docker is not running.
 - **`PostgresMigrationTest`** and **`DuplicateSessionMigrationTest`** run the real Flyway migrations on a throwaway Postgres 17 container, including simultaneous requests. They are skipped when Docker is not running.
