@@ -13,7 +13,7 @@ import org.springframework.test.context.TestPropertySource;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.*;
 
 /** What is cached and what evicts it. Uses an in-memory cache, so it needs no Docker. */
 @TestPropertySource(properties = {
@@ -77,6 +77,18 @@ class CarCacheTest extends CacheTestBase {
         service.approveCar(pending);
         assertEquals(2, search().getTotalElements());
         assertEquals(pending, service.getCarById(pending).getId());
+    }
+
+    /** If admins and users shared a cache entry, users could see a pending car. */
+    @Test
+    void adminDetail_isNeverCached() {
+        Long pending = cars.save(car(CarStatus.PENDING)).getId();
+        assertEquals(pending, service.getCarAdmin(pending).getId());
+        assertTrue(entries("car-detail").isEmpty());
+        assertThrows(ResourceNotFoundException.class, () -> service.getCarById(pending));
+        clearInvocations(cars);
+        service.getCarAdmin(pending);
+        verify(cars).findById(pending);
     }
 
     @Test

@@ -15,7 +15,7 @@ import java.util.List;
 public interface CarRepository extends JpaRepository<Car, Long> {
 
     List<Car> findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus status);
-    List<Car> findByIsDeletedFalse();
+    List<Car> findByIsDeletedFalseOrderByIdAsc();
     long countByStatusAndIsDeletedFalse(CarStatus status);
 
     @Query("SELECT c FROM Car c WHERE c.status = 'APPROVED' AND c.isDeleted = false " +

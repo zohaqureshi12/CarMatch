@@ -189,9 +189,19 @@ public class CarService {
         return mapToCarResponse(car);
     }
 
-    // Get All Cars (Admin)
+    // Get Single Car in any status (Admin). Not cached: the edit form needs the current values,
+    // and CAR_DETAIL is shared with users, who may only see approved cars.
+    public CarResponse getCarAdmin(Long id) {
+        return carRepository.findById(id)
+                .filter(car -> !car.getIsDeleted())
+                .map(this::mapToCarResponse)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Car not found with id: " + id));
+    }
+
+    // Get All Cars (Admin), without deleted ones
     public List<CarSummaryResponse> getAllCarsAdmin() {
-        return carRepository.findAll(Sort.by("id"))
+        return carRepository.findByIsDeletedFalseOrderByIdAsc()
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
