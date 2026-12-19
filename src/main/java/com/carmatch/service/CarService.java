@@ -14,6 +14,7 @@ import com.carmatch.enums.TransmissionType;
 import com.carmatch.exception.BadRequestException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.repository.CarRepository;
+import com.carmatch.repository.CarSearch;
 import com.carmatch.util.Pages;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -249,13 +250,13 @@ public class CarService {
         // Tie-break by id, or cars with equal values could repeat or vanish between pages
         Pageable pageable = Pages.of(page, size, sort.and(Sort.by("id")));
 
+        List<String> words = CarSearch.words(keyword);
         String key = CarSearchCache.key(keyword, fuelType, carType, transmission,
                 minPrice, maxPrice, seats, page, size, sortBy, descending);
         CarSearchPage result = searchCache.get(key, () -> {
-            Page<CarSummaryResponse> found = carRepository.searchCars(
-                            keyword, fuelType, carType,
-                            transmission, minPrice, maxPrice,
-                            seats, pageable)
+            Page<CarSummaryResponse> found = carRepository.findAll(CarSearch.matching(
+                            words, fuelType, carType,
+                            transmission, minPrice, maxPrice, seats), pageable)
                     .map(this::mapToCarSummaryResponse);
             return new CarSearchPage(found.getContent(), found.getTotalElements());
         });
