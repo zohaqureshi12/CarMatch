@@ -16,6 +16,7 @@ import com.carmatch.repository.SuggestionRepository;
 import com.carmatch.repository.SwipeRepository;
 import com.carmatch.repository.UserRepository;
 import com.carmatch.repository.UserResponseRepository;
+import com.carmatch.util.DisplayLabels;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -243,22 +244,22 @@ public class SuggestionService {
 
         String fuel = answers.getOrDefault("fuel_type", "NO_PREFERENCE");
         if (!fuel.equals("NO_PREFERENCE") && fuel.equals(car.getFuelType().name()))
-            reasons.add("matches your " + fuel.toLowerCase() + " fuel preference");
+            reasons.add("matches your " + DisplayLabels.of(car.getFuelType()) + " fuel preference");
 
         String carType = answers.getOrDefault("car_type", "NO_PREFERENCE");
         if (!carType.equals("NO_PREFERENCE") && carType.equals(car.getCarType().name()))
-            reasons.add("is the " + carType.toLowerCase() + " type you wanted");
+            reasons.add("is the " + DisplayLabels.of(car.getCarType()) + " type you wanted");
 
         String usage = answers.getOrDefault("usage", "");
         if (usage.equals(car.getUsageType().name()))
-            reasons.add("is suited for " + usage.toLowerCase() + " driving");
+            reasons.add("is suited for " + DisplayLabels.of(car.getUsageType()) + " driving");
 
         String trans = answers.getOrDefault("transmission", "NO_PREFERENCE");
         if (!trans.equals("NO_PREFERENCE") && trans.equals(car.getTransmission().name()))
-            reasons.add("has your preferred " + trans.toLowerCase() + " transmission");
+            reasons.add("has your preferred " + DisplayLabels.of(car.getTransmission()) + " transmission");
 
         String reasonText = reasons.isEmpty()
-                ? "it scored well across multiple criteria"
+                ? "scored well across multiple criteria"
                 : String.join(", ", reasons);
 
         return String.format(
