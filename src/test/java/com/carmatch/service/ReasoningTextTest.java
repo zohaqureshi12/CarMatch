@@ -45,7 +45,7 @@ class ReasoningTextTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"SEDAN, Sedan", "SUV, SUV", "HATCHBACK, Hatchback", "COUPE, Coupe", "TRUCK, Truck", "VAN, Van/MPV"})
+    @CsvSource({"SEDAN, Sedan", "SUV, SUV", "HATCHBACK, Hatchback", "COUPE, Coupe", "TRUCK, Truck", "VAN, Van or MPV"})
     void carTypes(CarType type, String label) {
         car.setCarType(type);
         assertTrue(sentence(Map.of("car_type", type.name()), 60, 1).contains("is the " + label + " type you wanted"));

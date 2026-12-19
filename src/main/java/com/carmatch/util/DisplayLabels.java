@@ -19,7 +19,7 @@ public final class DisplayLabels {
             case HATCHBACK -> "Hatchback";
             case COUPE -> "Coupe";
             case TRUCK -> "Truck";
-            case VAN -> "Van/MPV";
+            case VAN -> "Van or MPV";
             case NO_PREFERENCE -> NO_PREFERENCE;
         };
     }
