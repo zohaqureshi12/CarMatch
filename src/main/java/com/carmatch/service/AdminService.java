@@ -5,11 +5,13 @@ import com.carmatch.entity.User;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.repository.SessionRepository;
 import com.carmatch.repository.UserRepository;
+import com.carmatch.util.Pages;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminService {
@@ -20,6 +22,9 @@ public class AdminService {
     @Autowired
     private SessionRepository sessionRepository;
 
+    @Autowired
+    private RefreshTokenService refreshTokenService;
+
     private UserProfileResponse mapToResponse(User user) {
         UserProfileResponse response = new UserProfileResponse();
         response.setId(user.getId());
@@ -27,13 +32,14 @@ public class AdminService {
         response.setEmail(user.getEmail());
         response.setRole(user.getRole().name());
         response.setIsActive(user.getIsActive());
+        response.setIsEmailVerified(Boolean.TRUE.equals(user.getIsEmailVerified())); // the column allows null
         response.setCreatedAt(user.getCreatedAt());
         return response;
     }
 
     // List All Users (Paginated)
     public Page<UserProfileResponse> getAllUsers(int page, int size) {
-        Pageable pageable = PageRequest.of(page, size);
+        Pageable pageable = Pages.of(page, size, Sort.by("id"));
         return userRepository.findAll(pageable)
                 .map(this::mapToResponse);
     }
@@ -47,6 +53,7 @@ public class AdminService {
     }
 
     //  Deactivate User
+    @Transactional
     public UserProfileResponse deactivateUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -59,6 +66,7 @@ public class AdminService {
 
         user.setIsActive(false);
         userRepository.save(user);
+        refreshTokenService.revokeAll(user);
         return mapToResponse(user);
     }
 

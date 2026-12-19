@@ -7,6 +7,7 @@ import com.carmatch.repository.RefreshTokenRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -53,15 +54,24 @@ public class RefreshTokenService {
     // Rotation: the old token is destroyed the moment it's used,
     // and a fresh one takes its place. If someone steals an old
     // (already-used) refresh token later, it simply won't exist anymore.
+    // Of several simultaneous requests with the same token, only one succeeds.
+    @Transactional
     public RefreshToken rotateToken(RefreshToken oldToken) {
-        User user = oldToken.getUser();
-        refreshTokenRepository.delete(oldToken);
-        return createRefreshToken(user);
+        if (refreshTokenRepository.deleteByToken(oldToken.getToken()) == 0) {
+            throw new TokenRefreshException(
+                    "Refresh token already used. Please log in again.");
+        }
+        return createRefreshToken(oldToken.getUser());
     }
 
     // Logout = revoke just this one device/session's refresh token.
     // Other devices where the user is still logged in remain unaffected.
     public void revokeToken(String token) {
         refreshTokenRepository.deleteByToken(token);
+    }
+
+    // After a password change or deactivation: every device has to log in again.
+    public void revokeAll(User user) {
+        refreshTokenRepository.deleteByUserId(user.getId());
     }
 }

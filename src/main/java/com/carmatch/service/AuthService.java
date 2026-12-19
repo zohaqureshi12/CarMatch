@@ -8,21 +8,32 @@ import com.carmatch.dto.response.RefreshTokenResponse;
 import com.carmatch.entity.RefreshToken;
 import com.carmatch.entity.User;
 import com.carmatch.enums.Role;
+import com.carmatch.exception.ConflictException;
 import com.carmatch.exception.InvalidCredentialsException;
 import com.carmatch.exception.ResourceNotFoundException;
+import com.carmatch.exception.TokenRefreshException;
 import com.carmatch.exception.UserAlreadyExistsException;
 import com.carmatch.repository.UserRepository;
-import com.carmatch.security.CustomUserDetailsService;
 import com.carmatch.security.JwtUtil;
+import com.carmatch.util.Emails;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.carmatch.dto.request.ResendOtpRequest;
 import com.carmatch.dto.request.VerifyOtpRequest;
 
+import java.security.SecureRandom;
+
 @Service
 public class AuthService {
+
+    // Not java.util.Random: its next numbers can be predicted from earlier ones.
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final String ALREADY_VERIFIED = "Email is already verified. Please log in.";
+    private static final String TOO_MANY_WRONG_CODES =
+            "Too many wrong codes. Please request a new one.";
 
     @Autowired
     private UserRepository userRepository;
@@ -37,68 +48,63 @@ public class AuthService {
     private EmailService emailService;
 
     @Autowired
-    private CustomUserDetailsService userDetailsService;
-
-    @Autowired
     private RefreshTokenService refreshTokenService;
 
-    public AuthResponse register(RegisterRequest request) {
+    // No tokens here: the address is not verified yet. verifyOtp() returns them.
+    public void register(RegisterRequest request) {
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmail(Emails.normalize(request.getEmail()))) {
             throw new UserAlreadyExistsException(
                     "Email already registered: " + request.getEmail());
         }
 
         User user = new User();
         user.setName(request.getName());
-        user.setEmail(request.getEmail());
+        user.setEmail(Emails.normalize(request.getEmail()));
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(Role.USER);
         user.setIsActive(true);
         user.setIsEmailVerified(false);
 
         String otp = generateOtp();
-        user.setOtp(otp);
-        user.setOtpExpiry(java.time.LocalDateTime.now().plusMinutes(10));
+        user.startOtp(otp, java.time.LocalDateTime.now().plusMinutes(10));
 
         userRepository.save(user);
 
         emailService.sendOtpEmail(user.getEmail(), otp);
-
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String token = jwtUtil.generateToken(userDetails);
-
-        // Issue a refresh token alongside the access token so the client
-        // can silently renew access after the short-lived JWT expires.
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
-
-        AuthResponse response = new AuthResponse(
-                token,
-                user.getId(),
-                user.getRole().name(),
-                user.getName()
-        );
-        response.setRefreshToken(refreshToken.getToken());
-        return response;
     }
 
     private String generateOtp() {
-        int otp = 100000 + new java.util.Random().nextInt(900000);
+        int otp = 100000 + RANDOM.nextInt(900000);
         return String.valueOf(otp);
     }
 
-    public String verifyOtp(VerifyOtpRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+    // noRollbackFor: a wrong code throws, but the attempt must still be saved
+    @Transactional(noRollbackFor = InvalidCredentialsException.class)
+    public AuthResponse verifyOtp(VerifyOtpRequest request) {
+        User user = userRepository.findAndLockByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + request.getEmail()));
 
+        // Never return tokens here: knowing an email address would be enough to log in
         if (user.getIsEmailVerified()) {
-            return "Email is already verified";
+            throw new ConflictException(ALREADY_VERIFIED);
+        }
+
+        if (!user.getIsActive() || user.getIsDeleted()) {
+            throw new InvalidCredentialsException(
+                    "Your account has been deactivated");
+        }
+
+        if (user.getOtpAttempts() >= MAX_OTP_ATTEMPTS) {
+            throw new InvalidCredentialsException(TOO_MANY_WRONG_CODES);
         }
 
         if (user.getOtp() == null || !user.getOtp().equals(request.getOtp())) {
-            throw new InvalidCredentialsException("Invalid OTP");
+            user.setOtpAttempts(user.getOtpAttempts() + 1);
+            userRepository.save(user);
+            throw new InvalidCredentialsException(
+                    user.getOtpAttempts() >= MAX_OTP_ATTEMPTS ? TOO_MANY_WRONG_CODES : "Invalid OTP");
         }
 
         if (user.getOtpExpiry().isBefore(java.time.LocalDateTime.now())) {
@@ -107,67 +113,66 @@ public class AuthService {
         }
 
         user.setIsEmailVerified(true);
-        user.setOtp(null);
-        user.setOtpExpiry(null);
+        user.startOtp(null, null);
         userRepository.save(user);
 
-        return "Email verified successfully";
+        return issueTokens(user);
     }
 
     public String resendOtp(ResendOtpRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found with email: " + request.getEmail()));
 
         if (user.getIsEmailVerified()) {
-            return "Email is already verified";
+            throw new ConflictException(ALREADY_VERIFIED);
         }
 
         String otp = generateOtp();
-        user.setOtp(otp);
-        user.setOtpExpiry(java.time.LocalDateTime.now().plusMinutes(10));
+        user.startOtp(otp, java.time.LocalDateTime.now().plusMinutes(10));
         userRepository.save(user);
 
         emailService.sendOtpEmail(user.getEmail(), otp);
 
-        return "OTP resent successfully";
+        // The email goes out in the background, so this cannot promise that it arrived.
+        return "A new code is on its way. If it doesn't arrive in a minute, request another.";
     }
 
     public AuthResponse login(LoginRequest request) {
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(Emails.normalize(request.getEmail()))
                 .orElseThrow(() -> new InvalidCredentialsException(
                         "Invalid email or password"));
+
+        // Password first: without it, nobody learns anything about the account's status
+        if (user.getIsDeleted() || !passwordEncoder.matches(
+                request.getPassword(), user.getPassword())) {
+            throw new InvalidCredentialsException(
+                    "Invalid email or password");
+        }
 
         if (!user.getIsActive()) {
             throw new InvalidCredentialsException(
                     "Your account has been deactivated");
         }
 
-        if (!user.getIsEmailVerified()) {
+        if (!user.canLogIn()) {
             throw new InvalidCredentialsException(
                     "Please verify your email before logging in. Check your inbox for the OTP.");
         }
 
-        if (!passwordEncoder.matches(
-                request.getPassword(), user.getPassword())) {
-            throw new InvalidCredentialsException(
-                    "Invalid email or password");
-        }
+        return issueTokens(user);
+    }
 
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String token = jwtUtil.generateToken(userDetails);
-
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
-
+    private AuthResponse issueTokens(User user) {
         AuthResponse response = new AuthResponse(
-                token,
+                jwtUtil.generateToken(user),
                 user.getId(),
                 user.getRole().name(),
                 user.getName()
         );
-        response.setRefreshToken(refreshToken.getToken());
+        // The refresh token lets the client renew access after the JWT expires.
+        response.setRefreshToken(refreshTokenService.createRefreshToken(user).getToken());
         return response;
     }
 
@@ -179,14 +184,13 @@ public class AuthService {
         refreshTokenService.verifyExpiration(oldToken);
 
         User user = oldToken.getUser();
+        if (!user.canLogIn()) {
+            throw new TokenRefreshException(
+                    "This account can no longer log in.");
+        }
 
         RefreshToken newRefreshToken = refreshTokenService.rotateToken(oldToken);
-
-        UserDetails userDetails =
-                userDetailsService.loadUserByUsername(user.getEmail());
-        String newAccessToken = jwtUtil.generateToken(userDetails);
-
-        return new RefreshTokenResponse(newAccessToken, newRefreshToken.getToken());
+        return new RefreshTokenResponse(jwtUtil.generateToken(user), newRefreshToken.getToken());
     }
 
     // Logs out just this one device/session by deleting its refresh token.

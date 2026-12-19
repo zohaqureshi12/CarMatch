@@ -31,6 +31,14 @@ public class Session extends BaseEntity {
 
     public Session() {}
 
+    /** Does nothing if the session is already completed. */
+    public void complete() {
+        if (status != SessionStatus.COMPLETED) {
+            status = SessionStatus.COMPLETED;
+            completedAt = LocalDateTime.now();
+        }
+    }
+
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
 

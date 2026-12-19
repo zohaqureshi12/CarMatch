@@ -139,6 +139,15 @@ public class CarController {
                 ApiResponse.success("Cars retrieved successfully", cars));
     }
 
+    @GetMapping("/api/admin/cars/{id}")
+    @Operation(summary = "Get one car in any status - admin view")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<CarResponse>> getCarAdmin(@PathVariable Long id) {
+        CarResponse car = carService.getCarAdmin(id);
+        return ResponseEntity.ok(
+                ApiResponse.success("Car retrieved successfully", car));
+    }
+
     @GetMapping("/api/admin/cars/pending")
     @Operation(summary = "Get all pending cars")
     @PreAuthorize("hasRole('ADMIN')")

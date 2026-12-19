@@ -1,0 +1,55 @@
+# Local development. Contains no secrets: values come from .env, which is never committed.
+# First time: copy src/main/resources/application.properties.example to .env and fill it in.
+#   docker compose up -d postgres redis     databases only, run the app from the IDE or mvnw
+#   docker compose up -d --build            everything
+services:
+  postgres:
+    image: postgres:17 # same major version as Supabase
+    container_name: carmatch-postgres
+    environment:
+      POSTGRES_DB: carmatch
+      POSTGRES_USER: ${DB_USERNAME:?set DB_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: valkey/valkey:8-alpine # what Render Key Value runs, compatible with Redis
+    container_name: carmatch-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["valkey-server", "--maxmemory", "25mb", "--maxmemory-policy", "allkeys-lru"] # same as Render
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: carmatch-app
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started # only a cache: the app does not need it to be healthy
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      # Inside Docker the databases are reached by service name, not localhost
+      DB_URL: jdbc:postgresql://postgres:5432/carmatch
+      REDIS_URL: redis://redis:6379
+
+volumes:
+  postgres_data:

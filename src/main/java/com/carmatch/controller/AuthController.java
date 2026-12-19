@@ -26,12 +26,12 @@ public class AuthController {
 
     @PostMapping("/register")
     @Operation(summary = "Register a new user")
-    public ResponseEntity<ApiResponse<AuthResponse>> register(
+    public ResponseEntity<ApiResponse<Object>> register(
             @Valid @RequestBody RegisterRequest request) {
 
-        AuthResponse response = authService.register(request);
+        authService.register(request);
         return ResponseEntity.ok(
-                ApiResponse.success("User registered successfully", response));
+                ApiResponse.success("User registered successfully", null));
     }
 
     @PostMapping("/login")
@@ -45,12 +45,12 @@ public class AuthController {
     }
     @PostMapping("/verify-otp")
     @Operation(summary = "Verify email using OTP sent during registration")
-    public ResponseEntity<ApiResponse<String>> verifyOtp(
+    public ResponseEntity<ApiResponse<AuthResponse>> verifyOtp(
             @Valid @RequestBody VerifyOtpRequest request) {
 
-        String message = authService.verifyOtp(request);
+        AuthResponse response = authService.verifyOtp(request);
         return ResponseEntity.ok(
-                ApiResponse.success(message, null));
+                ApiResponse.success("Email verified successfully", response));
     }
 
     @PostMapping("/resend-otp")

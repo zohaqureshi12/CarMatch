@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -92,7 +93,7 @@ class SuggestionServiceTest {
     void getSuggestions_ranksLikedCarsByScore_bestCarIsRankOne() {
 
         when(carService.mapToCarResponse(any())).thenReturn(new CarResponse());
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(suggestionRepository.findBySessionIdOrderByRankPositionAsc(1L))
                 .thenReturn(new ArrayList<>()); // nothing computed yet
@@ -116,7 +117,7 @@ class SuggestionServiceTest {
     @Test
     void getSuggestions_noLikedCars_throwsException() {
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(suggestionRepository.findBySessionIdOrderByRankPositionAsc(1L))
                 .thenReturn(new ArrayList<>());
@@ -135,7 +136,7 @@ class SuggestionServiceTest {
 
         session.setStatus(SessionStatus.ACTIVE); // not completed yet
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
 
         assertThrows(SessionAlreadyActiveException.class,
@@ -157,7 +158,7 @@ class SuggestionServiceTest {
         stored.setRankPosition(1);
         stored.setReasoning("Already computed reasoning");
 
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(suggestionRepository.findBySessionIdOrderByRankPositionAsc(1L))
                 .thenReturn(List.of(stored));
@@ -175,7 +176,7 @@ class SuggestionServiceTest {
     void getSuggestions_limitsToTop3EvenWithMoreLikedCars() {
 
         when(carService.mapToCarResponse(any())).thenReturn(new CarResponse());
-        when(sessionRepository.findByIdAndUserId(1L, null))
+        when(sessionRepository.findAndLock(1L, null))
                 .thenReturn(Optional.of(session));
         when(suggestionRepository.findBySessionIdOrderByRankPositionAsc(1L))
                 .thenReturn(new ArrayList<>());
@@ -184,6 +185,7 @@ class SuggestionServiceTest {
         List<Swipe> fiveLikes = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
             Car c = new Car();
+            ReflectionTestUtils.setField(c, "id", (long) i);
             c.setBrand("Brand" + i);
             c.setFuelType(FuelType.PETROL);
             c.setCarType(CarType.HATCHBACK);

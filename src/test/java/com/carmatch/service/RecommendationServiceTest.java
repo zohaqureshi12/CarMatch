@@ -64,7 +64,7 @@ class RecommendationServiceTest {
     @Test
     void scoreCar_perfectMatch_returnsFullScore() throws Exception {
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "PETROL");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -84,7 +84,7 @@ class RecommendationServiceTest {
     @Test
     void scoreCar_wrongFuelType_losesFuelPoints() throws Exception {
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "ELECTRIC");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -103,7 +103,7 @@ class RecommendationServiceTest {
     @Test
     void scoreCar_noPreference_alwaysMatchesFuelType() throws Exception {
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "NO_PREFERENCE");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -124,7 +124,7 @@ class RecommendationServiceTest {
         testCar.setSeatingCapacity(7);
 
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "PETROL");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -145,7 +145,7 @@ class RecommendationServiceTest {
         testCar.setPrice(5000000.0);
 
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "PETROL");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -165,7 +165,7 @@ class RecommendationServiceTest {
         testCar.setYear(2024); // within last 3 years
 
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "PETROL");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -189,7 +189,7 @@ class RecommendationServiceTest {
         testCar.setYear(2018); // older than 3 years from "now"
 
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "600K_TO_1M");
+        answers.put("budget", "500K_TO_1M");
         answers.put("fuel_type", "PETROL");
         answers.put("car_type", "HATCHBACK");
         answers.put("seating", "5");
@@ -209,7 +209,7 @@ class RecommendationServiceTest {
     @Test
     void scoreCar_multipleSimultaneousMismatches_lossesStack() throws Exception {
         Map<String, String> answers = new HashMap<>();
-        answers.put("budget", "UNDER_300K");      // mismatch: -30
+        answers.put("budget", "UNDER_500K");      // mismatch: -30
         answers.put("fuel_type", "ELECTRIC");     // mismatch: -25
         answers.put("car_type", "SUV");           // mismatch: -20
         answers.put("seating", "7_OR_MORE");      // mismatch: -15 (car has 5)
@@ -262,7 +262,7 @@ class RecommendationServiceTest {
             c.setYear(2023);
             cars.add(c);
         }
-        when(carRepository.findByStatusAndIsDeletedFalse(CarStatus.APPROVED))
+        when(carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED))
                 .thenReturn(cars);
 
         when(carService.mapToCarSummaryResponse(any()))

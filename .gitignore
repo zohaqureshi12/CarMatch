@@ -32,8 +32,5 @@ build/
 ### VS Code ###
 .vscode/
 
-application.properties
-
-### Secrets for Docker Compose ###
+### Secrets: every real value lives here ###
 .env
-docker-compose.yaml

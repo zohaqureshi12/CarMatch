@@ -137,14 +137,8 @@ public class HistoryService {
 
         return detail;
     }
-    private SuggestionResponse mapToSuggestionResponseForAggregate(Suggestion suggestion) {
-        SuggestionResponse response = mapToSuggestionResponse(suggestion);
-        response.setScore(null);
-        response.setScorePercentage(null);
-        return response;
-    }
 
-    // All Suggestions Across All Sessions
+    // All Suggestions Across All Sessions. Each car once, from the session where it scored best.
     public List<SuggestionResponse> getAllSuggestions() {
         User user = getCurrentUser();
 
@@ -168,7 +162,7 @@ public class HistoryService {
 
         return deduped.values()
                 .stream()
-                .map(this::mapToSuggestionResponseForAggregate)
+                .map(this::mapToSuggestionResponse)
                 .collect(Collectors.toList());
     }
 }

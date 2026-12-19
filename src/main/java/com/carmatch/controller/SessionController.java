@@ -54,6 +54,16 @@ public class SessionController {
                 ApiResponse.success("Responses submitted successfully", response));
     }
 
+    @PostMapping("/{sessionId}/complete")
+    @Operation(summary = "Finish a session before all cars are swiped")
+    @PreAuthorize("hasRole('USER') or hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<SessionResponse>> completeSession(
+            @PathVariable Long sessionId) {
+        SessionResponse response = sessionService.completeSession(sessionId);
+        return ResponseEntity.ok(
+                ApiResponse.success("Session completed successfully", response));
+    }
+
     @GetMapping("/{sessionId}")
     @Operation(summary = "Get session details")
     @PreAuthorize("hasRole('USER') or hasRole('ADMIN')")

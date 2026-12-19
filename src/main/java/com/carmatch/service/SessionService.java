@@ -6,14 +6,17 @@ import com.carmatch.entity.Session;
 import com.carmatch.entity.User;
 import com.carmatch.entity.UserResponse;
 import com.carmatch.enums.SessionStatus;
+import com.carmatch.exception.InvalidAnswerException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.exception.SessionAlreadyActiveException;
 import com.carmatch.repository.SessionRepository;
 import com.carmatch.repository.UserRepository;
 import com.carmatch.repository.UserResponseRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -21,6 +24,10 @@ import java.util.stream.Collectors;
 
 @Service
 public class SessionService {
+
+    // The frontend recognises this text and continues the existing session
+    private static final String ALREADY_ACTIVE =
+            "You already have an active session. Complete it before starting a new one.";
 
     @Autowired
     private SessionRepository sessionRepository;
@@ -60,7 +67,7 @@ public class SessionService {
         List<Map<String, Object>> questions = new ArrayList<>();
 
         questions.add(createQuestion("budget", "What is your total budget?",
-                List.of("UNDER_300K", "300K_TO_600K", "600K_TO_1M", "ABOVE_1M")));
+                List.of("UNDER_500K", "500K_TO_1M", "1M_TO_2M", "ABOVE_2M")));
 
         questions.add(createQuestion("fuel_type", "Which fuel type do you prefer?",
                 List.of("PETROL", "DIESEL", "ELECTRIC", "HYBRID", "NO_PREFERENCE")));
@@ -93,17 +100,20 @@ public class SessionService {
     public SessionResponse startSession() {
         User user = getCurrentUser();
 
-        sessionRepository.findByUserIdAndStatus(user.getId(), SessionStatus.ACTIVE)
-                .ifPresent(s -> {
-                    throw new SessionAlreadyActiveException(
-                            "You already have an active session. Complete it before starting a new one.");
-                });
+        if (sessionRepository.existsByUserIdAndStatus(user.getId(), SessionStatus.ACTIVE)) {
+            throw new SessionAlreadyActiveException(ALREADY_ACTIVE);
+        }
 
         Session session = new Session();
         session.setUser(user);
         session.setStatus(SessionStatus.ACTIVE);
         session.setStartedAt(LocalDateTime.now());
-        sessionRepository.save(session);
+        try {
+            sessionRepository.saveAndFlush(session);
+        } catch (DataIntegrityViolationException e) {
+            // Another request started one after the check above (uk_sessions_one_active_per_user)
+            throw new SessionAlreadyActiveException(ALREADY_ACTIVE);
+        }
 
         return mapToSessionResponse(session);
     }
@@ -148,6 +158,8 @@ public class SessionService {
             }
         }
 
+        validateAnswerValues(request.getResponses());
+
         // Delete existing responses if resubmitting
         userResponseRepository.deleteAll(
                 userResponseRepository.findBySessionId(sessionId));
@@ -166,6 +178,35 @@ public class SessionService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Session not found with id: " + sessionId));
         return mapToSessionResponse(updatedSession);
+    }
+
+    // Only values offered by getQuestions() are accepted. An unknown value would
+    // otherwise be saved and silently score nothing in the recommendations.
+    private void validateAnswerValues(List<SubmitResponsesRequest.QuestionAnswer> answers) {
+        Map<String, List<?>> allowed = new LinkedHashMap<>();
+        for (Map<String, Object> question : getQuestions()) {
+            allowed.put((String) question.get("questionKey"), (List<?>) question.get("options"));
+        }
+
+        for (SubmitResponsesRequest.QuestionAnswer answer : answers) {
+            List<?> options = allowed.get(answer.getQuestionKey());
+            String value = answer.getAnswerValue();
+            if (value == null || !options.contains(value)) {
+                throw new InvalidAnswerException(
+                        "Invalid answer for '" + answer.getQuestionKey() + "': " + value
+                                + ". Allowed values: " + options);
+            }
+        }
+    }
+
+    // Finish early. Calling it again returns the same completed session.
+    @Transactional
+    public SessionResponse completeSession(Long sessionId) {
+        Session session = sessionRepository.findAndLock(sessionId, getCurrentUser().getId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Session not found with id: " + sessionId));
+        session.complete();
+        return mapToSessionResponse(session);
     }
 
     public SessionResponse getSession(Long sessionId) {

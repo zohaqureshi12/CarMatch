@@ -1,43 +1,41 @@
-# Server
-server.port=8080
+# Every environment variable the app reads. Placeholders only.
+# Local: copy this file to .env in the project folder and fill it in.
+# Production: set the same names in Render (plus SPRING_PROFILES_ACTIVE=prod).
 
-# Database
-spring.datasource.url=jdbc:mysql://localhost:3306/carmatch_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-spring.datasource.username=YOUR_DB_USERNAME
-spring.datasource.password=YOUR_DB_PASSWORD
-spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+# Database. Locally these are also the user and password the Postgres container is created with.
+# Production: jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=require
+#             and the username looks like postgres.<project-ref>
+DB_URL=jdbc:postgresql://localhost:5434/carmatch
+DB_USERNAME=carmatch
+DB_PASSWORD=CHANGE_ME
 
-# JPA / Hibernate
-spring.jpa.hibernate.ddl-auto=update
-spring.jpa.show-sql=true
-spring.jpa.properties.hibernate.format_sql=true
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect
+# Redis cache. The app works without Redis, but the variable must be set.
+# Production: the internal URL of the Render Key Value instance, copied exactly.
+REDIS_URL=redis://localhost:6379
 
-# JWT
-jwt.secret=YOUR_JWT_SECRET_HERE
-jwt.expiration=86400000
+# Base64 of 64 random bytes, different for local and production: openssl rand -base64 64 | tr -d '\n'
+JWT_SECRET=CHANGE_ME
 
-# Mail (Gmail SMTP) — used for OTP verification emails
-spring.mail.host=smtp.gmail.com
-spring.mail.port=587
-spring.mail.username=YOUR_GMAIL_ADDRESS
-spring.mail.password=YOUR_GMAIL_APP_PASSWORD
-spring.mail.properties.mail.smtp.auth=true
-spring.mail.properties.mail.smtp.starttls.enable=true
+# First admin, created at startup only if no admin exists. Password: 8 characters or more.
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=CHANGE_ME
 
-# Swagger
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
+# OTP emails: the /exec URL of the deployed tools/email-relay/Code.gs, and the same secret as
+# its script property RELAY_SECRET (32 characters or more). Setup steps are in README.md.
+EMAIL_RELAY_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
+EMAIL_RELAY_SECRET=CHANGE_ME
 
-# Jackson date format
-spring.jackson.serialization.write-dates-as-timestamps=false
-spring.mvc.format.date-time=dd-MM-yyyy HH:mm:ss
+# Cloudinary (car images)
+CLOUDINARY_CLOUD_NAME=YOUR_CLOUD_NAME
+CLOUDINARY_API_KEY=YOUR_API_KEY
+CLOUDINARY_API_SECRET=YOUR_API_SECRET
 
-# Cloudinary — used for car image storage
-cloudinary.cloud-name=YOUR_CLOUD_NAME
-cloudinary.api-key=YOUR_API_KEY
-cloudinary.api-secret=YOUR_API_SECRET
+# Websites that may call the API from a browser: exact origins, comma-separated, no * and no / at
+# the end. Optional locally (this is the default). Required in production: the frontend's URL.
+CORS_ALLOWED_ORIGINS=http://localhost:5173
 
-# Keep multipart limits — Cloudinary uploads still go through your endpoint first
-spring.servlet.multipart.max-file-size=5MB
-spring.servlet.multipart.max-request-size=5MB
+# Optional: how many proxies in front of the app to trust for the client's IP address.
+# Leave at 0 until it has been checked on the real host (see README, Known Limitations).
+CLIENT_IP_TRUSTED_HOPS=0
+
+# PORT is set by Render itself. Do not set it.

@@ -70,7 +70,7 @@ public class RecommendationService {
 
 
         List<Car> allCars = carRepository
-                .findByStatusAndIsDeletedFalse(CarStatus.APPROVED);
+                .findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED);
 
         if (allCars.isEmpty()) {
             throw new ResourceNotFoundException(
@@ -78,6 +78,7 @@ public class RecommendationService {
         }
 
 
+        // Cars arrive in id order and sorted() is stable, so equal scores stay in id order
         return allCars.stream()
                 .map(car -> scoreCar(car, answerMap))
                 .sorted(Comparator.comparingDouble(
@@ -99,10 +100,10 @@ public class RecommendationService {
 
         boolean budgetMatch = false;
         switch (budget) {
-            case "UNDER_300K"    -> budgetMatch = price < 300000;
-            case "300K_TO_600K"  -> budgetMatch = price >= 300000 && price < 600000;
-            case "600K_TO_1M"    -> budgetMatch = price >= 600000 && price < 1000000;
-            case "ABOVE_1M"      -> budgetMatch = price >= 1000000;
+            case "UNDER_500K"    -> budgetMatch = price < 500000;
+            case "500K_TO_1M"    -> budgetMatch = price >= 500000 && price < 1000000;
+            case "1M_TO_2M"      -> budgetMatch = price >= 1000000 && price < 2000000;
+            case "ABOVE_2M"      -> budgetMatch = price >= 2000000;
         }
         if (budgetMatch) {
             score += 30;

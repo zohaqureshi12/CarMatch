@@ -1,5 +1,7 @@
 package com.carmatch.service;
 
+import com.carmatch.config.CacheConfig;
+import com.carmatch.dto.cache.CarSearchPage;
 import com.carmatch.dto.request.CreateCarRequest;
 import com.carmatch.dto.request.UpdateCarRequest;
 import com.carmatch.dto.response.CarResponse;
@@ -9,11 +11,16 @@ import com.carmatch.enums.CarStatus;
 import com.carmatch.enums.CarType;
 import com.carmatch.enums.FuelType;
 import com.carmatch.enums.TransmissionType;
+import com.carmatch.exception.BadRequestException;
 import com.carmatch.exception.ResourceNotFoundException;
 import com.carmatch.repository.CarRepository;
+import com.carmatch.util.Pages;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -21,11 +28,22 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/**
+ * Every change to an existing car evicts it from both car caches, and the car counts. That happens after the method
+ * returns, and save() has committed by then. If one of these methods ever becomes
+ * transactional, the eviction has to move to after the commit.
+ */
 @Service
 public class CarService {
 
+    private static final List<String> SORT_FIELDS =
+            List.of("price", "year", "brand", "model", "mileage", "seatingCapacity");
+
     @Autowired
     private CarRepository carRepository;
+
+    @Autowired
+    private CarSearchCache searchCache;
 
     // Map Entity to Full Response
     public CarResponse mapToCarResponse(Car car) {
@@ -66,7 +84,8 @@ public class CarService {
         return response;
     }
 
-    //  Create Car (Admin only)
+    //  Create Car (Admin only). It is PENDING, so only the car counts change.
+    @CacheEvict(cacheNames = CacheConfig.ANALYTICS_CATALOG, allEntries = true)
     public CarResponse createCar(CreateCarRequest request) {
         Car car = new Car();
         car.setBrand(request.getBrand());
@@ -87,6 +106,9 @@ public class CarService {
     }
 
     //  Update Car (Admin only)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse updateCar(Long id, UpdateCarRequest request) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -114,6 +136,9 @@ public class CarService {
     }
 
     //  Soft Delete Car (Admin only)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public void deleteCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -123,6 +148,9 @@ public class CarService {
     }
 
     //  Approve Car (Admin only)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse approveCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -133,6 +161,9 @@ public class CarService {
     }
 
     //  Reject Car (Admin only)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheConfig.CAR_DETAIL, key = "#id"),
+            @CacheEvict(cacheNames = {CacheConfig.CAR_SEARCH, CacheConfig.ANALYTICS_CATALOG}, allEntries = true)})
     public CarResponse rejectCar(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -143,12 +174,14 @@ public class CarService {
     }
 
     //  Get Single Car (User)
+    @Cacheable(cacheNames = CacheConfig.CAR_DETAIL, key = "#id")
     public CarResponse getCarById(Long id) {
         Car car = carRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Car not found with id: " + id));
 
-        if (car.getIsDeleted()) {
+        // Same answer as for a car that does not exist, so nobody can tell that it does
+        if (car.getIsDeleted() || car.getStatus() != CarStatus.APPROVED) {
             throw new ResourceNotFoundException(
                     "Car not found with id: " + id);
         }
@@ -156,9 +189,19 @@ public class CarService {
         return mapToCarResponse(car);
     }
 
-    // Get All Cars (Admin)
+    // Get Single Car in any status (Admin). Not cached: the edit form needs the current values,
+    // and CAR_DETAIL is shared with users, who may only see approved cars.
+    public CarResponse getCarAdmin(Long id) {
+        return carRepository.findById(id)
+                .filter(car -> !car.getIsDeleted())
+                .map(this::mapToCarResponse)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Car not found with id: " + id));
+    }
+
+    // Get All Cars (Admin), without deleted ones
     public List<CarSummaryResponse> getAllCarsAdmin() {
-        return carRepository.findAll()
+        return carRepository.findByIsDeletedFalseOrderByIdAsc()
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -166,7 +209,7 @@ public class CarService {
 
     // Get Pending Cars (Admin)
     public List<CarSummaryResponse> getPendingCars() {
-        return carRepository.findByStatusAndIsDeletedFalse(CarStatus.PENDING)
+        return carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.PENDING)
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -174,7 +217,7 @@ public class CarService {
 
     // Get Approved Cars (User)
     public List<CarSummaryResponse> getApprovedCars() {
-        return carRepository.findByStatusAndIsDeletedFalse(CarStatus.APPROVED)
+        return carRepository.findByStatusAndIsDeletedFalseOrderByIdAsc(CarStatus.APPROVED)
                 .stream()
                 .map(this::mapToCarSummaryResponse)
                 .collect(Collectors.toList());
@@ -194,16 +237,28 @@ public class CarService {
             String sortBy,
             String sortDir) {
 
-        Sort sort = sortDir.equalsIgnoreCase("desc")
+        if (!SORT_FIELDS.contains(sortBy)) {
+            throw new BadRequestException("sortBy must be one of " + SORT_FIELDS);
+        }
+
+        boolean descending = sortDir.equalsIgnoreCase("desc");
+        Sort sort = descending
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        // Tie-break by id, or cars with equal values could repeat or vanish between pages
+        Pageable pageable = Pages.of(page, size, sort.and(Sort.by("id")));
 
-        return carRepository.searchCars(
-                        keyword, fuelType, carType,
-                        transmission, minPrice, maxPrice,
-                        seats, pageable)
-                .map(this::mapToCarSummaryResponse);
+        String key = CarSearchCache.key(keyword, fuelType, carType, transmission,
+                minPrice, maxPrice, seats, page, size, sortBy, descending);
+        CarSearchPage result = searchCache.get(key, () -> {
+            Page<CarSummaryResponse> found = carRepository.searchCars(
+                            keyword, fuelType, carType,
+                            transmission, minPrice, maxPrice,
+                            seats, pageable)
+                    .map(this::mapToCarSummaryResponse);
+            return new CarSearchPage(found.getContent(), found.getTotalElements());
+        });
+        return new PageImpl<>(result.items(), pageable, result.total());
     }
 }
