@@ -152,7 +152,8 @@ public class CarService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Car not found with id: " + id));
 
-        if (car.getIsDeleted()) {
+        // Same answer as for a car that does not exist, so nobody can tell that it does
+        if (car.getIsDeleted() || car.getStatus() != CarStatus.APPROVED) {
             throw new ResourceNotFoundException(
                     "Car not found with id: " + id);
         }
